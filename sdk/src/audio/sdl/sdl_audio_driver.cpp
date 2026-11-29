@@ -230,6 +230,11 @@ void SDLAudioDriver::Shutdown() {
   }
 }
 
+// Pause (DS2's "Pause game", 2026-11-27): while set, the output plays silence and leaves the game's queued frames
+// where they are, so the audio worker finds no free slot and waits, and the game's mixer stops with it. Nothing waits
+// on the audio threads (AudioSystem::Pause did: on the owner's S10 it blocked 31 s and the game never resumed).
+extern "C" __attribute__((visibility("default"))) std::atomic<bool> rex_audio_hold{false};
+
 void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int additional_amount,
                                  [[maybe_unused]] int total_amount) {
   SCOPE_profile_cpu_f("apu");
@@ -261,7 +266,7 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
   while (additional_amount > 0) {
     static uint32_t sdl_callback_count = 0;
     std::unique_lock<std::mutex> guard(driver->frames_mutex_);
-    if (driver->frames_queued_.empty()) {
+    if (driver->frames_queued_.empty() || rex_audio_hold.load(std::memory_order_relaxed)) {
       if (sdl_callback_count < 10) {
         REXAPU_DEBUG("SDLCallback: no frames queued (silence)");
         sdl_callback_count++;

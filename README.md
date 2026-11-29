@@ -82,8 +82,9 @@ which the app ships and loads by itself; also played on a Samsung Galaxy S25 (Sn
   Japanese, Korean and Traditional Chinese (CTRL, "Game language").
 - Simple cheats in CTRL: infinite HP, infinite stamina, no equipment wear, and +10,000 souls.
 - Touch controls with an editable layout and optional drag-to-look, or any game controller with its own button
-  mapping; save backups to a folder of your choice; a GPU driver manager, GPU compatibility options, a performance
-  overlay, and **Report a problem on GitHub** (logs and a prefilled issue form) straight from the phone.
+  mapping; **Pause game** (CTRL, and by itself when the game leaves the screen); save backups to a folder of your
+  choice and a **sync folder** to carry one save between devices with Syncthing or a similar app; a GPU driver
+  manager, GPU compatibility options, a performance overlay, and **Report a problem on GitHub** (logs and a prefilled issue form) straight from the phone.
 - Known issues: short frame-time dips while new areas stream in; the heaviest views (the burning gate in the Forest
   of Fallen Giants) run at 55-58 fps on the Thor, whose GPU is then at its top clock. At 1080p, rare single frames
   of the wrong picture on the Adreno 830 (720p has none). Phones and GPUs:
@@ -132,9 +133,12 @@ The releases are a beta: playable, with rough edges on some GPUs. Each release i
 comes once the game has been played through on more devices.
 
 1. **On the device**, download
-   [`ds2-sotfs-android-arm64.apk`](https://github.com/Lazaer-YZY/ds2-sotfs-recomp/releases/latest/download/ds2-sotfs-android-arm64.apk)
+   [`ds2-sotfs-android-arm64-snapdragon.apk`](https://github.com/Lazaer-YZY/ds2-sotfs-recomp/releases/latest/download/ds2-sotfs-android-arm64-snapdragon.apk)
    from the [latest release](https://github.com/Lazaer-YZY/ds2-sotfs-recomp/releases/latest) and open it to install
-   (allow your browser or file manager to install apps when Android asks).
+   (allow your browser or file manager to install apps when Android asks). The name says what it is made for:
+   Snapdragon (Adreno GPU) devices. It also installs on Mali devices (MediaTek Dimensity, Exynos, Tensor) but runs
+   much slower there (see the GPU table). Up to 0.5.11 the file was called `ds2-sotfs-android-arm64.apk`; it is the
+   same app and updates in place.
 2. **Start it** (the icon is called **Dark Souls II**). With no game yet it opens its game-folder page, which lists
    both discs.
 3. **Import the discs** from your own disc images (.iso) on the device (internal storage or SD card): tap
@@ -159,9 +163,9 @@ comes once the game has been played through on more devices.
 Snapdragon (Adreno) devices use the Turnip driver the app ships (on Adreno 8xx it renders straight to memory, as its
 author recommends). Other GPUs (Mali, Xclipse, PowerVR) use the device's own Vulkan driver, or PanVK for Mali (GPU
 driver page): little tested, and the game may not start. The **CTRL** button (top centre) opens the settings in sections:
-Controls (touch controls and their layout, the CTRL button, controller buttons), Frame rate and performance (30 / 40 /
+Controls (touch controls and their layout, the CTRL button, controller buttons; Pause game is next to Exit at the top), Frame rate and performance (30 / 40 /
 60 fps, the performance overlay), Image (render resolution, Fill screen, anti-aliasing, depth of field), Second screen,
-Game (language, save backups, cheats) and Troubleshooting (GPU driver, logs, GPU compatibility options).
+Game (language, save backups and the sync folder, pause in the background, cheats) and Troubleshooting (GPU driver, logs, GPU compatibility options).
 Settings marked * apply at the next start (CTRL offers to restart). If the game crashes, turn on **Debug logging** in
 CTRL → Troubleshooting, reproduce it, then use **Report a problem on GitHub** (CTRL → Troubleshooting): it saves the
 logs in your Download folder and opens an issue form with your phone, GPU and settings filled in; attach the logs file

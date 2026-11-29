@@ -24,4 +24,6 @@ void Stop();
 // What the app reports about the device (battery temperature, Android's thermal status and headroom), appended to
 // every heartbeat line.
 void SetDeviceNote(std::string_view note);
+// The app's pause (ds2_pause.cpp) holds the game on purpose: no STALL reports while it lasts.
+void SetPaused(bool paused);
 }  // namespace ds2::watchdog

@@ -44,13 +44,21 @@ public final class RuntimeActivity extends SDLActivity {
     private static volatile String gpuProfileLine = "";
 
     private PerfOverlayView perfOverlay;
+    /** "Pause game" (ds2_pause.cpp): the dimmed layer over the held game; null until the first pause. */
+    private android.widget.LinearLayout pausedView;
+    private boolean gamePaused;
+    /** CTRL "Pause when the game leaves the screen" (on by default). */
+    static final String PAUSE_IN_BACKGROUND = "pause_in_background";
     /** The bottom screen of dual-screen devices (CompanionScreen), null until the game's views exist. */
     private CompanionScreen companion;
     /** Why the renderer could not start with the selected driver; set from native code. */
     private volatile String graphicsFailure;
     private final Handler bootHandler = new Handler(Looper.getMainLooper());
     private volatile BootOverlay bootOverlay;
+    /** The game has run 15 s in front (bootSettled): the auto-pause may apply from then on. */
+    private boolean bootDone;
     private final Runnable bootSettled = () -> {
+        bootDone = true;
         GpuDriverStore.clearBootPending(this);
         PlayerLogs.publish(this);
     };
@@ -433,6 +441,60 @@ public final class RuntimeActivity extends SDLActivity {
      * like a restart does, without starting it again. The game has no exit of its own: its Quit Game (System menu)
      * saves and returns to the title screen.
      */
+    /**
+     * CTRL's Pause game (the owner, 2026-11-26: "pause/suspend ... either when game is out of focus or paused via ctrl
+     * menu ... next to exit game? in amber"): the game is held at its next frame and its sound stops (ds2_pause.cpp);
+     * a dimmed layer over the last frame says so, and a tap or a controller button resumes.
+     */
+    void setGamePaused(boolean paused) {
+        if (paused == gamePaused) return;
+        try {
+            nativeSetOption("paused", paused ? "1" : "0");
+        } catch (UnsatisfiedLinkError notLoaded) {
+            return;  // the native library did not load: no game to hold
+        }
+        gamePaused = paused;
+        android.util.Log.i("ds2recomp", paused ? "game paused" : "game resumed");
+        if (touchControls != null) touchControls.clearTouches();
+        if (paused && pausedView == null && mLayout != null) {
+            pausedView = buildPausedView();
+            mLayout.addView(pausedView, new RelativeLayout.LayoutParams(
+                RelativeLayout.LayoutParams.MATCH_PARENT, RelativeLayout.LayoutParams.MATCH_PARENT));
+        }
+        if (pausedView != null) {
+            pausedView.setVisibility(paused ? View.VISIBLE : View.GONE);
+            if (paused) pausedView.bringToFront();
+        }
+    }
+
+    boolean isGamePaused() { return gamePaused; }
+
+    private android.widget.LinearLayout buildPausedView() {
+        android.widget.LinearLayout layer = new android.widget.LinearLayout(this);
+        layer.setOrientation(android.widget.LinearLayout.VERTICAL);
+        layer.setGravity(android.view.Gravity.CENTER);
+        layer.setBackgroundColor(0x99000000);
+        layer.setClickable(true);
+        layer.setOnClickListener(v -> setGamePaused(false));
+        android.widget.TextView title = new android.widget.TextView(this);
+        title.setText(getString(R.string.paused_title));
+        title.setTextColor(PAUSE_AMBER);
+        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 40f);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        title.setGravity(android.view.Gravity.CENTER);
+        android.widget.TextView hint = new android.widget.TextView(this);
+        hint.setText(getString(R.string.paused_hint));
+        hint.setTextColor(0xFFFFFFFF);
+        hint.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f);
+        hint.setGravity(android.view.Gravity.CENTER);
+        layer.addView(title);
+        layer.addView(hint);
+        return layer;
+    }
+
+    /** The colour of Pause game and the paused layer. */
+    static final int PAUSE_AMBER = 0xFFFFB300;
+
     void confirmExit() {
         new android.app.AlertDialog.Builder(this)
             .setTitle(getString(R.string.exit_title))
@@ -444,6 +506,22 @@ public final class RuntimeActivity extends SDLActivity {
 
     private void exitGame() {
         android.util.Log.i("ds2recomp", "exit from CTRL");
+        // The last save goes to the sync folder before the process ends (a few seconds at most).
+        if (SaveSync.folder(this) != null) {
+            Thread last = new Thread(() -> {
+                try {
+                    SaveSync.export(this, false, false);
+                } catch (java.io.IOException | RuntimeException e) {
+                    android.util.Log.i("ds2recomp", "save sync at exit: " + e.getMessage());
+                }
+            }, "DS2 save sync exit");
+            last.start();
+            try {
+                last.join(5000);
+            } catch (InterruptedException ignored) {
+                // Exit anyway.
+            }
+        }
         if (touchControls != null) touchControls.clearTouches();
         stopSaveBackups();
         GpuDriverStore.clearBootPending(this);  // a chosen exit is not a failed start, however soon it came
@@ -516,6 +594,8 @@ public final class RuntimeActivity extends SDLActivity {
         // A save backup restored from CTRL goes in place first, before SDL starts the game and it reads its save
         // (SaveBackups.applyPendingRestore; never under a game already running in this process).
         String restored = gameStarted ? null : SaveBackups.applyPendingRestore(this);
+        // The sync folder's save from another device, when this device's has not changed since (SaveSync).
+        SaveSync.StartResult synced = gameStarted ? null : SaveSync.atStart(this);
         super.onCreate(savedInstanceState);
         // Development launches on a test phone that locks between unattended runs (`--es DS2_SHOW_WHEN_LOCKED 1`):
         // the game shows over the lock screen like an alarm app; it does not unlock the phone or show anything else.
@@ -524,7 +604,16 @@ public final class RuntimeActivity extends SDLActivity {
             setShowWhenLocked(true);
             setTurnScreenOn(true);
         }
-        if (restored != null) Toast.makeText(this, restored, Toast.LENGTH_LONG).show();
+        if (restored != null && (synced == null || synced.message == null)) {
+            Toast.makeText(this, restored, Toast.LENGTH_LONG).show();
+        }
+        if (synced != null && synced.message != null) Toast.makeText(this, synced.message, Toast.LENGTH_LONG).show();
+        if (synced != null && synced.conflict != null) {
+            SaveSync.Marker other = synced.conflict;
+            bootHandler.postDelayed(() -> {
+                if (!isFinishing() && !isDestroyed()) SaveSync.askConflict(this, other);
+            }, 1500);
+        }
         hideSystemBars();
         applySustainedPerformanceMode();
         // 40 fps and Smoother 60 run on the panel's 120 Hz mode (debug launches: --es DS2_VBLANK120 1|0 decides).
@@ -549,7 +638,7 @@ public final class RuntimeActivity extends SDLActivity {
         GameStorage.prepare(this);
         GpuDriverStore.markBootPending(this);
         // Off unless the player chose a backup folder in CTRL (nothing runs for anyone else).
-        if (SaveBackups.folderSetting(this) != null) startSaveBackups(false);
+        if (SaveBackups.folderSetting(this) != null || SaveSync.folderSetting(this) != null) startSaveBackups(false);
         if (mLayout != null && !mBrokenLibraries) {
             // "Loading…" over the black screen at boot, under the touch controls (CTRL stays reachable).
             bootOverlay = new BootOverlay(this);
@@ -612,6 +701,11 @@ public final class RuntimeActivity extends SDLActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         trackCtrlShortcut(event);
+        // Paused: a controller button (or Back) resumes, and the key goes nowhere else.
+        if (gamePaused && (KeyEvent.isGamepadButton(event.getKeyCode()) || event.getKeyCode() == KeyEvent.KEYCODE_BACK)) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) setGamePaused(false);
+            return true;
+        }
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && touchControls != null && touchControls.ctrlGone()) {
             // CTRL removed after the start (CTRL option): Back opens Settings, and the key goes nowhere else.
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) touchControls.openSettingsFromBack();
@@ -697,6 +791,17 @@ public final class RuntimeActivity extends SDLActivity {
     }
 
     private static final int REQUEST_SAVE_BACKUP_FOLDER = 0x4454;  // 'DT'
+    private static final int REQUEST_SAVE_SYNC_FOLDER = 0x4455;
+
+    /** The system folder picker for the save sync folder (SaveSync). */
+    void chooseSyncFolder() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        try {
+            startActivityForResult(intent, REQUEST_SAVE_SYNC_FOLDER);
+        } catch (android.content.ActivityNotFoundException e) {
+            Toast.makeText(this, getString(R.string.backup_no_picker), Toast.LENGTH_LONG).show();
+        }
+    }
 
     /** Opens CTRL's save backup page (SaveBackups.Page). */
     void openSaveBackupsPage() {
@@ -741,6 +846,20 @@ public final class RuntimeActivity extends SDLActivity {
             boolean report = reportAfterLogExport;
             reportAfterLogExport = false;
             if (resultCode == RESULT_OK && data != null && data.getData() != null) exportLogs(data.getData(), report);
+            return;
+        }
+        if (requestCode == REQUEST_SAVE_SYNC_FOLDER) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+            try {
+                SaveSync.setFolder(this, data.getData());
+            } catch (RuntimeException e) {
+                Toast.makeText(this, getString(R.string.sync_failed, String.valueOf(e.getMessage())),
+                    Toast.LENGTH_LONG).show();
+                return;
+            }
+            startSaveBackups(false);
+            // The first sync: send this save, take the folder's, or ask when both have one.
+            SaveSync.syncNow(this);
             return;
         }
         if (requestCode == REQUEST_SAVE_BACKUP_FOLDER) {
@@ -821,6 +940,19 @@ public final class RuntimeActivity extends SDLActivity {
         if (saveBackups != null) saveBackups.checkSoon();
         if (companion != null) companion.onPause();
         super.onPause();
+    }
+
+    /**
+     * The game leaving the screen (another app, home, screen off; not the pauses Android sends while the game starts
+     * or a dialog is open, hence onStop and only after the boot): hold it there, unless the player turned that off.
+     * It stays paused when it comes back, until a tap or a button.
+     */
+    @Override
+    protected void onStop() {
+        if (bootDone && touchControls != null && renderPrefs(this).getBoolean(PAUSE_IN_BACKGROUND, true)) {
+            setGamePaused(true);
+        }
+        super.onStop();
     }
 
     /**

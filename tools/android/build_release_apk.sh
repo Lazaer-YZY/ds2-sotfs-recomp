@@ -9,7 +9,8 @@
 # not debuggable. --test builds com.ds2recomp.android.test instead: it installs beside the normal app with its own
 # empty data folder, to try a first start on a device that has the development build.
 #
-# Output: out/release/ds2-sotfs-android-arm64[-test].apk (+ .sha256). Signed with this PC's Android debug keystore
+# Output: out/release/ds2-sotfs-android-arm64-snapdragon[-test].apk (+ .sha256; "snapdragon" from 0.6.0: made for
+# Adreno GPUs, Mali runs it slowly). Signed with this PC's Android debug keystore
 # (DS2_ANDROID_DEBUG_KEYSTORE overrides): an update installs over a previous one only with the same signature.
 #
 # Launcher icon: out/branding (tools/android/make_icon.py on the logo; git-ignored, like all game artwork); the script
@@ -82,7 +83,7 @@ trap cleanup_seed EXIT
 
 # The second screen's art is cut from the owner's discs (build_android.sh stage): never in a public APK.
 rm -rf "$REPO/android/app/src/main/assets/companion"
-SUFFIX=""; NAME=ds2-sotfs-android-arm64
+SUFFIX=""; NAME=ds2-sotfs-android-arm64-snapdragon
 [ "$TEST" = 1 ] && { SUFFIX=.test; NAME=$NAME-test; }
 echo "== APK $VERSION${SUFFIX:+ ($SUFFIX)} (log: $LOG)"
 ( cd android && JAVA_HOME='C:\dev\jdk17' ./gradlew --no-daemon --console=plain :app:assembleRelease \

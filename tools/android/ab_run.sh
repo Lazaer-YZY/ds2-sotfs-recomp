@@ -33,6 +33,24 @@ local_hashes() {  # the same for a folder holding <xuid>/465307E4/...
   (cd "$1" && find . -path '*/465307E4/*' -type f | sed 's|^\./||' | while read -r f; do md5sum "$f"; done) |
     sed 's/^\([0-9a-f]\{32\}\) [ *]/\1  /' | LC_ALL=C sort
 }
+# The owner's Save backups and save sync folder settings are parked during the runs (moved aside in the app's
+# shared_prefs, put back by restore_owner): otherwise the app copied the bench saves into the owner's backup folder
+# (five of nine on the Thor, 2026-11-26/27) or would send them to the owner's other devices through the sync folder.
+PARKED_PREFS="save_backups.xml save_sync.xml"
+park_prefs() {
+  local f
+  for f in $PARKED_PREFS; do
+    MSYS_NO_PATHCONV=1 adb shell "run-as com.ds2recomp.android sh -c 'cd shared_prefs && if [ -f $f.parked ] && [ ! -f $f ]; then mv $f.parked $f; fi; if [ -f $f ]; then mv $f $f.parked && echo parked $f; fi'" </dev/null ||
+      echo "WARNING: could not park $f (not a debug build?)"
+  done
+}
+unpark_prefs() {
+  local f
+  for f in $PARKED_PREFS; do
+    MSYS_NO_PATHCONV=1 adb shell "run-as com.ds2recomp.android sh -c 'cd shared_prefs && if [ -f $f.parked ]; then rm -f $f; mv $f.parked $f && echo restored $f; fi'" </dev/null ||
+      echo "WARNING: could not put $f back; it is shared_prefs/$f.parked"
+  done
+}
 OWNER=""; OWNER_OK=0
 backup_owner() {  # the save on the device now -> out/save_backups/<stamp>-bench (verified)
   # Also with AB_SAVE="" (a run on the owner's own save): the game autosaves, so a scripted run changes that save too
@@ -51,6 +69,7 @@ backup_owner() {  # the save on the device now -> out/save_backups/<stamp>-bench
   echo "owner save backed up to $OWNER"
 }
 restore_owner() {  # push the backed-up owner save back and check it (only a verified backup; nothing was swapped
+  unpark_prefs
   [ "$OWNER_OK" = 1 ] || return 0  # otherwise)
   AB_SAVE="$OWNER" push_save || { echo "WARNING: owner save NOT restored; it is in $OWNER"; return 1; }
   if [ "$(dev_hashes)" = "$(local_hashes "$OWNER")" ]; then
@@ -80,6 +99,7 @@ if MSYS_NO_PATHCONV=1 adb shell dumpsys power </dev/null | grep -q "mWakefulness
 fi
 trap restore_owner EXIT
 backup_owner || { echo "owner save backup failed: stopping before any change"; exit 1; }
+park_prefs
 export DS2_RUN_SECS=${DS2_RUN_SECS:-145}
 export DS2_SCREENSHOTS=${DS2_SCREENSHOTS:-"115 130 145"}
 i=0

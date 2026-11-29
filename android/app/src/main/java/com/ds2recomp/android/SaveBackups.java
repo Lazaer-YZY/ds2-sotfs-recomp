@@ -96,7 +96,7 @@ final class SaveBackups {
      * Downloadable content (type 2). The runtime installs it under profile 0000000000000000, which has no save and is
      * never copied (ContentManager::ResolvePackagePath); skipped anyway should a profile ever hold its 1.2 GB.
      */
-    private static final String MARKETPLACE = "00000002";
+    static final String MARKETPLACE = "00000002";
 
     static final String PREFIX = "DS2 save ";
     private static final Pattern NAME = Pattern.compile("DS2 save (\\d{4}-\\d{2}-\\d{2}) \\d{2}-\\d{2}-\\d{2}");
@@ -113,10 +113,10 @@ final class SaveBackups {
     private static final Pattern MARKER_TIME = Pattern.compile("(?m)^time=(\\d+) (.+)$");
 
     static final String PENDING = "save_restore_pending";
-    private static final String PENDING_STAGING = PENDING + ".tmp";
-    private static final String PENDING_NAME = "restore.txt";
+    static final String PENDING_STAGING = PENDING + ".tmp";
+    static final String PENDING_NAME = "restore.txt";
     /** The backup's time lines, applied once the saves are in place (applyPendingRestore). */
-    private static final String PENDING_TIMES = "times.txt";
+    static final String PENDING_TIMES = "times.txt";
     static final String BEFORE_RESTORE = "user_before_restore";
 
     static final long CHECK_MS = 60_000;
@@ -137,7 +137,7 @@ final class SaveBackups {
     private static final long ABANDONED_MS = 60 * 60_000;
 
     /** One copy at a time, in either direction (the worker, "Back up now", a restore). */
-    private static final Object COPY_LOCK = new Object();
+    static final Object COPY_LOCK = new Object();
     /** The newest backup time used (COPY_LOCK): two backups within a second get different names. */
     private static long lastStamp;
 
@@ -182,6 +182,16 @@ final class SaveBackups {
         StringBuilder signature = new StringBuilder();
         for (String entry : entries) signature.append(entry).append('\n');
         return signature.toString();
+    }
+
+    /**
+     * Whether two signatures are the same save. SharedPreferences hands a stored string that ends in a newline back
+     * with the XML file's indentation after it ("...
+    "), so a stored signature never equalled a fresh one: the
+     * worker backed the same save up every 10 minutes while the game ran (2026-11-27).
+     */
+    static boolean sameSignature(String a, String b) {
+        return a != null && b != null && a.trim().equals(b.trim());
     }
 
     private static void addEntries(File folder, String path, boolean top, List<String> entries) {
@@ -273,7 +283,7 @@ final class SaveBackups {
 
     // Storage Access Framework (DocumentsContract; androidx.documentfile is not a dependency) ---------------------
 
-    private static final class Entry {
+    static final class Entry {
         final Uri uri;
         final String name;
         final boolean folder;
@@ -285,11 +295,11 @@ final class SaveBackups {
         }
     }
 
-    private static Uri rootDocument(Uri tree) {
+    static Uri rootDocument(Uri tree) {
         return DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
     }
 
-    private static List<Entry> children(ContentResolver resolver, Uri tree, Uri folder) throws IOException {
+    static List<Entry> children(ContentResolver resolver, Uri tree, Uri folder) throws IOException {
         List<Entry> result = new ArrayList<>();
         try {
             Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree,
@@ -311,14 +321,14 @@ final class SaveBackups {
         return result;
     }
 
-    private static String displayName(ContentResolver resolver, Uri document) {
+    static String displayName(ContentResolver resolver, Uri document) {
         try (Cursor cursor = resolver.query(document, new String[] {Document.COLUMN_DISPLAY_NAME},
                 null, null, null)) {
             return cursor != null && cursor.moveToFirst() ? cursor.getString(0) : null;
         }
     }
 
-    private static Uri create(ContentResolver resolver, Uri parent, String mimeType, String name) throws IOException {
+    static Uri create(ContentResolver resolver, Uri parent, String mimeType, String name) throws IOException {
         Uri uri;
         try {
             uri = DocumentsContract.createDocument(resolver, parent, mimeType, name);
@@ -330,7 +340,7 @@ final class SaveBackups {
     }
 
     /** Deletes a document; a folder whose provider only deletes empty folders is emptied first. */
-    private static void delete(ContentResolver resolver, Uri tree, Uri document) {
+    static void delete(ContentResolver resolver, Uri tree, Uri document) {
         try {
             if (DocumentsContract.deleteDocument(resolver, document)) return;
         } catch (IOException | RuntimeException ignored) {
@@ -707,7 +717,7 @@ final class SaveBackups {
     }
 
     /** The backup's marker text (at most 1 MB: with its time lines it is a few KB), or null. */
-    private static String readMarker(ContentResolver resolver, Uri marker) {
+    static String readMarker(ContentResolver resolver, Uri marker) {
         try (InputStream input = resolver.openInputStream(marker)) {
             if (input == null) return null;
             ByteArrayOutputStream text = new ByteArrayOutputStream();
@@ -813,20 +823,20 @@ final class SaveBackups {
         }
     }
 
-    private static void deleteRecursively(File file) {
+    static void deleteRecursively(File file) {
         File[] children = file.listFiles();
         if (children != null) for (File child : children) deleteRecursively(child);
         //noinspection ResultOfMethodCallIgnored
         file.delete();
     }
 
-    private static void writeText(File file, String text) throws IOException {
+    static void writeText(File file, String text) throws IOException {
         try (OutputStream output = new FileOutputStream(file)) {
             output.write(text.getBytes(StandardCharsets.UTF_8));
         }
     }
 
-    private static String readText(File file) {
+    static String readText(File file) {
         try (InputStream input = new FileInputStream(file)) {
             ByteArrayOutputStream text = new ByteArrayOutputStream();
             byte[] buffer = new byte[4096];
@@ -902,22 +912,42 @@ final class SaveBackups {
         }
 
         private void check() {
-            if (folder(context) == null) return;
+            boolean backups = folder(context) != null;
+            boolean sync = SaveSync.folder(context) != null;
+            if (!backups && !sync) return;
             File user = userRoot(context);
             String signature = signature(user);
+            if (signature.isEmpty()) return;
             SharedPreferences prefs = prefs(context);
-            if (signature.isEmpty() || signature.equals(prefs.getString(SIGNATURE, ""))) return;
             long last = prefs.getLong(LAST_BACKUP, 0);
             long now = System.currentTimeMillis();
-            if (now >= last && now - last < MIN_INTERVAL_MS) return;
+            boolean backupDue = backups && !sameSignature(signature, prefs.getString(SIGNATURE, ""))
+                && !(now >= last && now - last < MIN_INTERVAL_MS);
+            // The sync folder gets every save that settles (SaveSync), not one per 10 minutes.
+            boolean syncDue = sync && SaveSync.localChanged(context);
+            if (!backupDue && !syncDue) return;
             // The game writes its save in several steps: only a save that stays still is copied.
             if (!pause(STILL_MS, false) || !signature.equals(signature(user))) return;
-            try {
-                backUp(context);
-            } catch (SaveChanged e) {
-                Log.i(TAG, "save backups: the game saved during the copy; again at the next check");
-            } catch (IOException e) {
-                Log.w(TAG, "save backups: backup failed: " + e);
+            if (backupDue) {
+                try {
+                    backUp(context);
+                } catch (SaveChanged e) {
+                    Log.i(TAG, "save backups: the game saved during the copy; again at the next check");
+                } catch (IOException e) {
+                    Log.w(TAG, "save backups: backup failed: " + e);
+                }
+            }
+            if (syncDue) {
+                try {
+                    SaveSync.export(context, false, false);
+                } catch (SaveSync.Conflict e) {
+                    // Another device's newer copy waits in the folder: the next start asks which save stays.
+                    Log.i(TAG, "save sync: not sent: " + e.getMessage());
+                } catch (SaveChanged e) {
+                    Log.i(TAG, "save sync: the game saved during the copy; again at the next check");
+                } catch (IOException | RuntimeException e) {
+                    Log.w(TAG, "save sync: send failed: " + e);
+                }
             }
         }
     }
@@ -1026,6 +1056,7 @@ final class SaveBackups {
                 text(content, activity.getString(R.string.backup_folder, activity.getString(R.string.backup_off)), true);
                 hint(content, activity.getString(R.string.backup_pick_hint));
                 button(row(), R.string.backup_choose, v -> choose());
+                addSyncSection();
                 return;
             }
             TextView folderLine = text(content, activity.getString(R.string.backup_folder, "…"), true);
@@ -1037,7 +1068,7 @@ final class SaveBackups {
             button(buttons, R.string.backup_choose, v -> choose());
             button(buttons, R.string.backup_turn_off, v -> {
                 setFolder(activity, null);
-                activity.stopSaveBackups();
+                if (SaveSync.folderSetting(activity) == null) activity.stopSaveBackups();
                 toast(activity.getString(R.string.backup_turned_off));
                 render();
             });
@@ -1049,6 +1080,7 @@ final class SaveBackups {
             content.addView(list);
             TextView status = hint(list, activity.getString(R.string.backup_reading));
             now.setOnClickListener(v -> backUpNow(now, status));
+            addSyncSection();
 
             new Thread(() -> {
                 String label = describe(activity, tree);
@@ -1137,6 +1169,40 @@ final class SaveBackups {
         private void choose() {
             dialog.dismiss();
             activity.chooseSaveBackupFolder();
+        }
+
+        /** The sync folder (SaveSync): the folder or Off, its last sync, Choose / Sync now / Turn off. */
+        private void addSyncSection() {
+            TextView title = text(content, activity.getString(R.string.sync_title), true);
+            title.setPadding(0, dp(20), 0, dp(2));
+            hint(content, activity.getString(R.string.sync_explain));
+            Uri sync = SaveSync.folderSetting(activity);
+            text(content, activity.getString(R.string.backup_folder, sync == null ? activity.getString(R.string.backup_off)
+                : describe(activity, sync)), false);
+            if (sync != null && SaveSync.folder(activity) == null) {
+                TextView lost = hint(content, activity.getString(R.string.backup_folder_lost));
+                lost.setTextColor(Color.rgb(255, 196, 80));
+                lost.setAlpha(1f);
+            }
+            String last = sync == null ? null : SaveSync.lastSync(activity);
+            if (last != null) hint(content, last);
+            LinearLayout buttons = row();
+            button(buttons, R.string.backup_choose, v -> {
+                dialog.dismiss();
+                activity.chooseSyncFolder();
+            });
+            if (sync != null) {
+                button(buttons, R.string.sync_now, v -> {
+                    dialog.dismiss();
+                    SaveSync.syncNow(activity);
+                });
+                button(buttons, R.string.backup_turn_off, v -> {
+                    SaveSync.setFolder(activity, null);
+                    if (folderSetting(activity) == null) activity.stopSaveBackups();
+                    toast(activity.getString(R.string.sync_turned_off));
+                    render();
+                });
+            }
         }
 
         private void backUpNow(Button now, TextView status) {

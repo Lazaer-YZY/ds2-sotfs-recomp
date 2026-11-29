@@ -29,6 +29,7 @@
 #include <vector>
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <chrono>
 #include <string>
 
@@ -840,6 +841,35 @@ extern "C" __attribute__((visibility("default"))) std::atomic<uint64_t> rex_swap
 extern "C" __attribute__((visibility("default"))) std::atomic<void (*)(uint64_t interval_ns, uint64_t cap_ns)>
     rex_swap_observer{nullptr};
 
+// Pause (DS2, 2026-11-26: the app's "Pause game"): while held, the game's presenting thread waits at the start of its
+// next VdSwap, before that frame is presented, so the last presented frame stays on screen and the game's loop stops at
+// a frame boundary (no host lock held). rex_swap_set_hold(false) lets it go on. rex_swap_holding says whether the
+// thread is waiting now (the watchdog, logs).
+namespace {
+std::mutex g_swap_hold_mutex;
+std::condition_variable g_swap_hold_cv;
+bool g_swap_hold = false;
+std::atomic<bool> g_swap_hold_requested{false};
+}  // namespace
+extern "C" __attribute__((visibility("default"))) std::atomic<bool> rex_swap_holding{false};
+extern "C" __attribute__((visibility("default"))) void rex_swap_set_hold(bool hold) {
+  {
+    std::lock_guard<std::mutex> lock(g_swap_hold_mutex);
+    g_swap_hold = hold;
+    g_swap_hold_requested.store(hold, std::memory_order_release);
+  }
+  g_swap_hold_cv.notify_all();
+}
+
+static void WaitWhileSwapHeld() {
+  if (!g_swap_hold_requested.load(std::memory_order_acquire)) return;
+  std::unique_lock<std::mutex> lock(g_swap_hold_mutex);
+  if (!g_swap_hold) return;
+  rex_swap_holding.store(true, std::memory_order_release);
+  g_swap_hold_cv.wait(lock, [] { return !g_swap_hold; });
+  rex_swap_holding.store(false, std::memory_order_release);
+}
+
 void VdSwap_entry(mapped_void buffer_ptr,      // ptr into primary ringbuffer
                   mapped_void fetch_ptr,       // frontbuffer Direct3D 9 texture header fetch
                   mapped_void unk2,            // system writeback ptr
@@ -848,6 +878,7 @@ void VdSwap_entry(mapped_void buffer_ptr,      // ptr into primary ringbuffer
                   mapped_u32 frontbuffer_ptr,  // ptr to frontbuffer address
                   mapped_u32 texture_format_ptr, mapped_u32 color_space_ptr, mapped_u32 width,
                   mapped_u32 height) {
+  WaitWhileSwapHeld();
   uint64_t cap_ns = 0;
 #if defined(__linux__) || defined(__ANDROID__)
   {

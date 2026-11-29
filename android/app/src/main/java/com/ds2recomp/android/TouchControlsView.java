@@ -933,6 +933,9 @@ final class TouchControlsView extends View {
         backupsButton.setText(strings.getString(R.string.touch_save_backups));
         backupsButton.setAllCaps(false);
         gameSec.addView(backupsButton);
+        CheckBox pauseInBackground = option(gameSec, strings.getString(R.string.touch_pause_background),
+            strings.getString(R.string.touch_pause_background_help),
+            render.getBoolean(RuntimeActivity.PAUSE_IN_BACKGROUND, true));
         // Cheats (the owner, 2026-11-21; ds2_cheats.cpp): applied at once, remembered for the next start.
         header(gameSec, strings.getString(R.string.touch_section_cheats));
         CheckBox cheatHp = option(gameSec, strings.getString(R.string.touch_cheat_hp), null,
@@ -1089,6 +1092,11 @@ final class TouchControlsView extends View {
         Button exitButton = new Button(activity, null, android.R.attr.borderlessButtonStyle);
         exitButton.setText(strings.getString(R.string.exit_game));
         exitButton.setTextColor(Color.rgb(255, 140, 120));
+        // Pause game, in amber left of Exit (the owner, 2026-11-26).
+        Button pauseButton = new Button(activity, null, android.R.attr.borderlessButtonStyle);
+        pauseButton.setText(strings.getString(R.string.pause_game));
+        pauseButton.setTextColor(RuntimeActivity.PAUSE_AMBER);
+        titleRow.addView(pauseButton, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         titleRow.addView(exitButton, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         AlertDialog settingsDialog = new AlertDialog.Builder(activity)
             .setCustomTitle(titleRow)
@@ -1109,6 +1117,7 @@ final class TouchControlsView extends View {
                     .putString("aa", aaSpinner == null ? "off" : aaModes[aaSpinner.getSelectedItemPosition()])
                     .putString("language", RuntimeActivity.LANGUAGE_IDS[language.getSelectedItemPosition()])
                     .putBoolean("cheat_hp", cheatHp.isChecked())
+                    .putBoolean(RuntimeActivity.PAUSE_IN_BACKGROUND, pauseInBackground.isChecked())
                     .putBoolean("cheat_stamina", cheatStamina.isChecked())
                     .putBoolean("cheat_wear", cheatWear.isChecked())
                     .putBoolean("compat_shortcuts", compatShortcuts.isChecked())
@@ -1206,6 +1215,10 @@ final class TouchControlsView extends View {
         exitButton.setOnClickListener(v -> {
             settingsDialog.dismiss();
             activity.confirmExit();
+        });
+        pauseButton.setOnClickListener(v -> {
+            settingsDialog.dismiss();
+            activity.setGamePaused(true);
         });
         settingsDialogOpen = true;
         syncCtrlPin();

@@ -58,6 +58,9 @@ REXCVAR_DEFINE_INT32(ds2_watchdog_heartbeat_s, 2, "DS2",
 
 
 namespace ds2::watchdog {
+namespace {
+std::atomic<bool> g_paused{false};  // SetPaused: the app's pause (ds2_pause.cpp)
+}  // namespace
 
 
 namespace {
@@ -417,7 +420,13 @@ void Main() {
       wrote = true;
     }
 
-    if (sig != sig_before || files_now != files_before) {
+    // The app's pause holds the game on purpose: not a stall.
+    if (g_paused.load(std::memory_order_acquire)) {
+      if (alarmed) wrote = true;
+      alarmed = false;
+      still = 0;
+      since_alarm = 0;
+    } else if (sig != sig_before || files_now != files_before) {
       if (alarmed) {
         REXLOG_WARN("[ds2 wd] t={}s moving again after {} s", seconds, still);
         wrote = true;
@@ -445,6 +454,8 @@ void Main() {
 }
 
 }  // namespace
+
+void SetPaused(bool paused) { g_paused.store(paused, std::memory_order_release); }
 
 void SetDeviceNote(std::string_view note) {
   std::lock_guard lock(g_device_note_mutex);

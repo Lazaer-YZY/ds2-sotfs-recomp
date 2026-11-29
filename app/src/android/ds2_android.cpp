@@ -15,6 +15,7 @@
 #include "ds2_effects.h"
 #include "ds2_framerate.h"
 #include "ds2_frame_overlay.h"
+#include "ds2_pause.h"
 #include "ds2_hud_sprites.h"
 #include "ds2_watchdog.h"
 
@@ -628,6 +629,8 @@ Java_com_ds2recomp_android_RuntimeActivity_nativeSetOption(JNIEnv* env, jclass, 
     ds2::android::SetPrimeGovernor(val == "1" || val == "true");
   } else if (key == "pad_map") {
     ds2::android::SetPadMap(val);
+  } else if (key == "paused") {
+    ds2::pause::Set(val == "1" || val == "true");  // CTRL "Pause game", or the game leaving the screen
   } else if (key == "device_thermal") {
     ds2::watchdog::SetDeviceNote(val);  // RuntimeActivity, every few seconds: battery and thermal status
   } else if (key == "frame_capture") {

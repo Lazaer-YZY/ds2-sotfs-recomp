@@ -15,6 +15,7 @@
 #include "ds2_effects.h"
 #include "ds2_frame_overlay.h"
 #include "ds2_framerate.h"
+#include "ds2_pause.h"
 #include "ds2_input_script.h"
 #include "ds2_watchdog.h"
 #if defined(__ANDROID__)
@@ -174,6 +175,7 @@ class Ds2App : public rex::ReXApp {
     ds2::watchdog::Start(runtime());  // load/hang telemetry in the log
     ds2::hp_probe::Start(runtime());  // bench helper, DS2_HP_PROBE only
     ds2::cheats::Start(runtime());    // CTRL cheats (idle while all are off)
+    ds2::pause::Start(runtime());     // CTRL "Pause game" (ds2_pause.h)
   }
   void OnShutdown() override {
     ds2::frame_overlay::Shutdown();
