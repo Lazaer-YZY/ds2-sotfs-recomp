@@ -915,6 +915,7 @@ final class SaveBackups {
             boolean backups = folder(context) != null;
             boolean sync = SaveSync.folder(context) != null;
             if (!backups && !sync) return;
+            if (sync) SaveSync.noteLocalSummary(context);  // the character's progress, for the sync comparison
             File user = userRoot(context);
             String signature = signature(user);
             if (signature.isEmpty()) return;

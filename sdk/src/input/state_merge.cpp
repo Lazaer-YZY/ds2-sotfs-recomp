@@ -77,4 +77,68 @@ void ActiveDeviceTracker::Forget(DeviceId id) {
   }
 }
 
+StickRest RestOf(const X_INPUT_GAMEPAD& g) {
+  return {!PastDeadzone(g.thumb_lx), !PastDeadzone(g.thumb_ly), !PastDeadzone(g.thumb_rx), !PastDeadzone(g.thumb_ry)};
+}
+
+PadClaim NewInput(const X_INPUT_GAMEPAD& before, const X_INPUT_GAMEPAD& now, StickRest& rest) {
+  const uint16_t pressed =
+      static_cast<uint16_t>(now.buttons) & static_cast<uint16_t>(~static_cast<uint16_t>(before.buttons));
+  // Each stick axis: back at rest arms it, past half-way from an armed state is a move (and disarms it).
+  constexpr int kClaimStick = 16384;
+  const int16_t axes[4] = {now.thumb_lx, now.thumb_ly, now.thumb_rx, now.thumb_ry};
+  bool moved = false;
+  for (int i = 0; i < 4; i++) {
+    const int v = std::abs(static_cast<int>(axes[i]));
+    if (v < kThumbDeadzone) {
+      rest[i] = true;
+    } else if (v >= kClaimStick && rest[i]) {
+      rest[i] = false;
+      moved = true;
+    }
+  }
+  if (pressed) {
+    return PadClaim::kButton;
+  }
+  if ((now.left_trigger >= kTriggerThreshold && before.left_trigger < kTriggerThreshold) ||
+      (now.right_trigger >= kTriggerThreshold && before.right_trigger < kTriggerThreshold)) {
+    return PadClaim::kTrigger;
+  }
+  return moved ? PadClaim::kStick : PadClaim::kNone;
+}
+
+PadClaim ActivePadSelector::Observe(uint32_t user_index, DeviceId id, const X_INPUT_GAMEPAD& gamepad) {
+  if (user_index >= kMaxGuestUsers) {
+    return PadClaim::kNone;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  auto it = std::find_if(last_.begin(), last_.end(), [&](const Last& l) { return l.id == id; });
+  if (it == last_.end()) {
+    last_.push_back({id, gamepad, RestOf(gamepad)});  // baseline only
+    return PadClaim::kNone;
+  }
+  const PadClaim claim = NewInput(it->gamepad, gamepad, it->rest);
+  it->gamepad = gamepad;
+  if (claim == PadClaim::kNone || active_[user_index] == id) {
+    return PadClaim::kNone;
+  }
+  active_[user_index] = id;
+  return claim;
+}
+
+DeviceId ActivePadSelector::Active(uint32_t user_index) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return user_index < kMaxGuestUsers ? active_[user_index] : DeviceId::kInvalid;
+}
+
+void ActivePadSelector::Forget(DeviceId id) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  last_.erase(std::remove_if(last_.begin(), last_.end(), [&](const Last& l) { return l.id == id; }), last_.end());
+  for (auto& active : active_) {
+    if (active == id) {
+      active = DeviceId::kInvalid;
+    }
+  }
+}
+
 }  // namespace rex::input

@@ -409,7 +409,10 @@ void WrapTouchInput(rex::RuntimeConfig& config) {
       // order). The game is single-player offline and only user 0 has a profile: START pressed on a pad that came up
       // second gave "The game cannot be started because you are not signed in" (public issue #28, 2026-11-25).
       input->SetDeviceAssignment(std::make_unique<in::SharedAssignment>());
-      REXLOG_INFO("ds2 android: every controller is player 1 (shared device assignment)");
+      // ...but only the controller last used drives the game (public issue #37: merging every pad's sticks let a
+      // second or stale entry of the same controller, its stick held to one side, walk the character by itself).
+      input->SetSingleActivePad(true);
+      REXLOG_INFO("ds2 android: every controller is player 1, the one last used drives (single active pad)");
     }
     return system;
   };

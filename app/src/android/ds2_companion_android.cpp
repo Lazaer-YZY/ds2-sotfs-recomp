@@ -692,6 +692,20 @@ void EquipProbe2(double t) {
 
 }  // namespace
 
+// The live character's progress for the save sync's comparison (SaveSync.java): "sl=52;sm=126161;souls=0", or "" when
+// no character is loaded (title screen, loading) or the values don't look like one.
+std::string SaveSummary() {
+  const uint32_t p = Player();
+  uint32_t link = 0, cls = 0, sl = 0, sm = 0, souls = 0;
+  if (!p || !U32(p + ds2::player::kSoulsLink, &link) || link <= ds2::player::kSoulsLinkOffset) return {};
+  const uint32_t obj = link - ds2::player::kSoulsLinkOffset;
+  if (!U32(obj, &cls) || cls != ds2::player::kSoulsClass || !U32(obj + ds2::player::kSoulLevel, &sl) ||
+      !U32(obj + ds2::player::kSoulMemory, &sm) || !U32(obj + ds2::player::kSouls, &souls))
+    return {};
+  if (sl < 1 || sl > 838 || sm > 2000000000u || souls > 2000000000u) return {};
+  return "sl=" + std::to_string(sl) + ";sm=" + std::to_string(sm) + ";souls=" + std::to_string(souls);
+}
+
 bool CopyGuest(uint32_t addr, void* dst, size_t len) { return Copy(addr, dst, len); }
 
 void StartCompanion(rex::Runtime* runtime) {
@@ -705,6 +719,12 @@ void StartCompanion(rex::Runtime* runtime) {
 }
 
 }  // namespace ds2::android
+
+// The save sync's progress line (ds2::android::SaveSummary). Called on the save backup thread every minute.
+extern "C" __attribute__((visibility("default"))) JNIEXPORT jstring JNICALL
+Java_com_ds2recomp_android_RuntimeActivity_nativeSaveSummary(JNIEnv* env, jclass) {
+  return env->NewStringUTF(ds2::android::SaveSummary().c_str());
+}
 
 // The bottom screen's state line (see the top of this file). Called on CompanionSurface's drawing thread.
 extern "C" __attribute__((visibility("default"))) JNIEXPORT jstring JNICALL

@@ -57,6 +57,7 @@
     <string name="touch_resolution_432">432p (faster still, softer; for slow GPUs)</string>
     <string name="touch_resolution_540">540p (faster, softer)</string>
     <string name="touch_resolution_720">720p (as on the Xbox 360)</string>
+    <string name="touch_resolution_900">900p (sharper than 720p, lighter than 1080p)</string>
     <string name="touch_resolution_1080">1080p (sharper; for faster GPUs)</string>
     <string name="touch_resolution_1440">1440p (sharpest; about 24 fps on the Thor)</string>
     <string name="touch_fsr">Sharper upscaling (AMD FSR 1) *</string>
@@ -104,7 +105,7 @@
     <string name="exit_game">Exit game</string>
     <!-- Save sync folder (CTRL, Save backups; SaveSync.java) -->
     <string name="sync_title">Sync folder (Syncthing and other sync apps)</string>
-    <string name="sync_explain">To play on several devices: pick a folder that a sync app such as Syncthing shares between them. The game keeps one copy of its save there, and each device takes the newest one when the game starts. Play on one device at a time.</string>
+    <string name="sync_explain">To play on several devices: pick a folder that a sync app such as Syncthing shares between them. The game keeps one copy of its save there. When another device synced a save, the game shows both (level, soul memory, when saved) and asks which one to keep. Play on one device at a time.</string>
     <string name="sync_now">Sync now</string>
     <string name="sync_turned_off">Sync folder turned off. The copy in it stays.</string>
     <string name="sync_last">Last sync: %1$s, %2$s</string>
@@ -117,12 +118,22 @@
     <string name="sync_failed">Save sync failed: %1$s</string>
     <string name="sync_taken">Save from %1$s loaded</string>
     <string name="sync_taken_when">Save from %1$s loaded (%2$s)</string>
-    <string name="sync_conflict_title">Two different saves</string>
-    <string name="sync_conflict_message">This device (%1$s) saved since the last sync (%2$s), and %3$s synced another save (%4$s). Which one do you want to keep? Nothing is deleted: a device that switches keeps its previous save in user_before_restore.</string>
-    <string name="sync_use_other">Use the save from %1$s</string>
-    <string name="sync_keep_this">Keep this device\'s save</string>
-    <string name="sync_newer_title">Newer save in the sync folder</string>
-    <string name="sync_newer_message">%1$s synced a newer save (%2$s). Load it now? The game restarts.</string>
+    <string name="sync_conflict_title">Save from another device</string>
+    <string name="sync_side_other">From %1$s</string>
+    <string name="sync_side_this">This device (%1$s)</string>
+    <string name="sync_side_this_none">This device: no save yet</string>
+    <string name="sync_progress">Level %1$d · Soul memory %2$s</string>
+    <string name="sync_progress_unknown">Level not known yet</string>
+    <string name="sync_saved_at">" · saved %1$s"</string>
+    <string name="sync_this_behind">This device\'s save is behind the one from %1$s.</string>
+    <string name="sync_other_behind">The save from %1$s is behind this device\'s.</string>
+    <string name="sync_choice_note">Nothing is deleted: the save you replace is kept in user_before_restore.</string>
+    <string name="sync_confirm_title">Use the save that is behind?</string>
+    <string name="sync_confirm_other">The save from %1$s is behind this device\'s. Load it anyway? This device\'s save is kept in user_before_restore, but you continue from the older progress.</string>
+    <string name="sync_confirm_this">This device\'s save is behind the one from %1$s. Keep it anyway? It goes to the sync folder over the newer save; %1$s keeps its own copy and asks the same at its next start.</string>
+    <string name="sync_confirm_yes">Yes, use it</string>
+    <string name="sync_use_other">Use %1$s\'s save</string>
+    <string name="sync_keep_this">Keep this save</string>
     <string name="pause_game">Pause game</string>
     <string name="paused_title">Paused</string>
     <string name="paused_hint">Tap anywhere or press a controller button to resume</string>

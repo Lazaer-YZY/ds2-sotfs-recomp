@@ -850,7 +850,8 @@ final class TouchControlsView extends View {
             Math.max(0, java.util.Arrays.asList(RuntimeActivity.RENDER_HEIGHTS).indexOf(renderHeight)),
             strings.getString(R.string.touch_resolution_360), strings.getString(R.string.touch_resolution_432),
             strings.getString(R.string.touch_resolution_540), strings.getString(R.string.touch_resolution_720),
-            strings.getString(R.string.touch_resolution_1080), strings.getString(R.string.touch_resolution_1440));
+            strings.getString(R.string.touch_resolution_900), strings.getString(R.string.touch_resolution_1080),
+            strings.getString(R.string.touch_resolution_1440));
         // Fill screen (RuntimeActivity.wideWidth), off by default (the owner, 2026-11-21), under the resolution it
         // depends on: greyed out and unticked where RuntimeActivity.wideSupported says no (the owner, 2026-11-21:
         // "if someone select unsupported resolution it should untick/grey automatically"), and on 16:9 displays.

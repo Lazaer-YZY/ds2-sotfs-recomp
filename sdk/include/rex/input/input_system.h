@@ -45,6 +45,11 @@ class InputSystem : public system::IInputSystem {
   using GamepadFilter = void (*)(const DeviceInfo& device, X_INPUT_GAMEPAD& gamepad);
   void SetGamepadFilter(GamepadFilter filter) { gamepad_filter_ = filter; }
 
+  /// With several physical pads on one user (SharedAssignment), feed it only the pad the player last used
+  /// (ActivePadSelector) instead of merging all of them; synthetic devices (touch controls) still merge in. Rumble
+  /// goes to that pad, and its button glyphs are reported. Call before the guest starts polling.
+  void SetSingleActivePad(bool on) { single_active_pad_ = on; }
+
   /// Replaces any previous assignment. Call before the guest starts polling.
   void SetDeviceAssignment(std::unique_ptr<DeviceAssignment> assignment);
 
@@ -67,6 +72,10 @@ class InputSystem : public system::IInputSystem {
   std::unique_ptr<DeviceAssignment> assignment_;
   GamepadFilter gamepad_filter_ = nullptr;
   ActiveDeviceTracker active_devices_;
+  bool single_active_pad_ = false;
+  ActivePadSelector active_pad_;
+  /// The pads a user is fed from: all of `ids`, or with single_active_pad_ the synthetic ones plus the active pad.
+  bool FeedsUser(uint32_t user_index, DeviceId id) const;
 
   // Ordered by ordinal. Ordinals are never recycled, so unplugging pad one
   // does not renumber pad two.

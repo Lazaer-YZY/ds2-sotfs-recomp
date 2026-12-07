@@ -74,6 +74,8 @@ public final class RuntimeActivity extends SDLActivity {
     static native int nativeFrameTimes(float[] out);
     /** Second screen: what the game's HUD shows now (ds2_companion_android.cpp), key=value pairs. */
     static native String nativeCompanionState();
+    /** The live character's "sl=..;sm=..;souls=.." for the save sync's comparison, "" without one (SaveSync). */
+    static native String nativeSaveSummary();
     /** Pins the calling thread (the second screen's drawing thread) to the little cores; a line for the log. */
     static native String nativeCompanionPinLittleCores();
     /** Second screen: an equipment icon's texture data by its hash from the state line, or null. */
@@ -101,8 +103,9 @@ public final class RuntimeActivity extends SDLActivity {
     // fit the console's 10 MB EDRAM, so the emulated EDRAM is made larger (gpu_edram_tiles, ds2_render_size.cpp).
     // "360" (640x360) and "432" (768x432): the game's own screen made smaller still, for GPUs that cannot hold 30 fps at
     // 540p (Mali-G615 at ~40 ms of GPU work per frame at 540p, issue #21, 2026-11-23); ds2_render_size.cpp accepts
-    // heights down to 360.
-    static final String[] RENDER_HEIGHTS = { "360", "432", "540", "720", "1080", "1440" };
+    // heights down to 360. "900" (1600x900; issue #40, the owner 2026-12-07): between 720p and 1080p, set up like 1080p
+    // (its colour + depth, 2280 tiles, do not fit the console's 2048 either).
+    static final String[] RENDER_HEIGHTS = { "360", "432", "540", "720", "900", "1080", "1440" };
 
     // Game language (CTRL dialog, from the next start): one of LANGUAGE_IDS, English by default (the owner,
     // 2026-11-20), or "auto": the device's language when the game has it, English otherwise. The game reads the console's language setting (user_language: Xbox 360
@@ -193,7 +196,8 @@ public final class RuntimeActivity extends SDLActivity {
     /** Whether Fill screen is offered at this CTRL resolution choice (all of them; see wideWidth). */
     static boolean wideSupported(String renderHeight) {
         return "360".equals(renderHeight) || "432".equals(renderHeight) || "540".equals(renderHeight)
-            || "720".equals(renderHeight) || "1080".equals(renderHeight) || "1440".equals(renderHeight);
+            || "720".equals(renderHeight) || "900".equals(renderHeight) || "1080".equals(renderHeight)
+            || "1440".equals(renderHeight);
     }
 
     static int wideWidth(SharedPreferences render, int height, float displayAspect) {
@@ -241,7 +245,9 @@ public final class RuntimeActivity extends SDLActivity {
         String height = render.getString("render_height", DEFAULT_RENDER_HEIGHT);
         boolean fsr = render.getBoolean("fsr", false);
         boolean smallScreen = "360".equals(height) || "432".equals(height) || "540".equals(height);
-        int gameHeight = smallScreen ? Integer.parseInt(height) : "1080".equals(height) ? 1080 : 720;
+        // 900 and 1080: the game's own screen that tall, with a larger emulated EDRAM (below).
+        boolean tallScreen = "900".equals(height) || "1080".equals(height);
+        int gameHeight = smallScreen || tallScreen ? Integer.parseInt(height) : 720;
         int wide = wideSupported(height) ? wideWidth(render, gameHeight, displayAspect) : 0;
         if (wide != 0) {
             // The game's screen, and the presenter's shape (it letterboxes to the video mode).
@@ -262,10 +268,10 @@ public final class RuntimeActivity extends SDLActivity {
         if (smallScreen) {
             args.add("--ds2_render_height=" + gameHeight);
             presentHeight = gameHeight;
-        } else if ("1080".equals(height)) {
-            args.add("--ds2_render_height=1080");
+        } else if (tallScreen) {
+            args.add("--ds2_render_height=" + gameHeight);
             args.add("--gpu_edram_tiles=8192");
-            presentHeight = 1080;
+            presentHeight = gameHeight;
         } else if ("1440".equals(height)) {
             args.add("--draw_resolution_scale_x=2");
             args.add("--draw_resolution_scale_y=2");
@@ -613,6 +619,10 @@ public final class RuntimeActivity extends SDLActivity {
             bootHandler.postDelayed(() -> {
                 if (!isFinishing() && !isDestroyed()) SaveSync.askConflict(this, other);
             }, 1500);
+        }
+        if (BuildConfig.DEBUG && !gameStarted && getIntent() != null
+                && getIntent().getStringExtra("DS2_SYNC_DIALOG_TEST") != null) {
+            SaveSync.dialogTest(this, bootHandler, getIntent().getStringExtra("DS2_SYNC_DIALOG_TEST"));
         }
         hideSystemBars();
         applySustainedPerformanceMode();

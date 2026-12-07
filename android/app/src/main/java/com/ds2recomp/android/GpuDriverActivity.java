@@ -118,7 +118,7 @@ public final class GpuDriverActivity extends Activity {
         pendingSelection = originalSelection;
         GpuDriverStore.Installed active = GpuDriverStore.selectedDriver(this);
         originalMode = active != null ? GpuDriverStore.loadMode(this, active) : null;
-        // A source with a release recommended on this device (PanVK on Mali, StevenMXZ R3 on Adreno 650 / 660)
+        // A source with a release recommended on this device (PanVK on Mali, StevenMXZ R3 on the Adreno 6xx / 720)
         // starts unfolded.
         for (GpuDriverCatalog.Source source : GpuDriverCatalog.sourcesFor(vendor)) {
             if (source.recommendedTag() != null) expandedSources.add(source.path);

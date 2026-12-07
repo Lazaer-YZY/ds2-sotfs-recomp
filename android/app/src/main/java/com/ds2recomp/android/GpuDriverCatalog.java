@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.IntPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -51,14 +52,14 @@ final class GpuDriverCatalog {
          */
         final String recommendedTag;
         /** The Adreno models the recommended release is for; null: every device the source lists. */
-        final int[] recommendedForAdreno;
+        final IntPredicate recommendedForAdreno;
 
         Source(String name, String path, boolean useTagName, boolean sortByPublishTime) {
             this(name, path, useTagName, sortByPublishTime, GpuDriverStore.Vendor.ADRENO, ".zip", null, null);
         }
 
         Source(String name, String path, boolean useTagName, boolean sortByPublishTime,
-               GpuDriverStore.Vendor vendor, String assetSuffix, String recommendedTag, int[] recommendedForAdreno) {
+               GpuDriverStore.Vendor vendor, String assetSuffix, String recommendedTag, IntPredicate recommendedForAdreno) {
             this.name = name;
             this.path = path;
             this.useTagName = useTagName;
@@ -72,9 +73,7 @@ final class GpuDriverCatalog {
         /** The release recommended on this device, or null. */
         String recommendedTag() {
             if (recommendedTag == null || recommendedForAdreno == null) return recommendedTag;
-            int model = deviceAdreno();
-            for (int number : recommendedForAdreno) if (number == model) return recommendedTag;
-            return null;
+            return recommendedForAdreno.test(deviceAdreno()) ? recommendedTag : null;
         }
 
         String releasesUrl() {
@@ -102,10 +101,16 @@ final class GpuDriverCatalog {
      * ran 720p with it where the bundled Stable Turnip v2 crashed (issue #30, Adreno 650, ~50 fps; issue #24, Adreno
      * 660, 720p / 30 for 11 minutes at 29.8 fps with no crash, both 2026-11-25); the Adreno 640 test phone lost the GPU
      * at 720p / 30 with Stable Turnip v2 in 3 of 3 runs and never with R3 (2026-11-26); issue #34's Adreno 720 drew the
-     * ground in rainbow colours with Stable Turnip v2 and correctly with R3.
+     * ground in rainbow colours with Stable Turnip v2 and correctly with R3. Issue #47's Adreno 642L closed after a few
+     * minutes with Stable Turnip v2 and played with R3 (2026-12-03), so from 0.6.1 R3 is the default on every Adreno
+     * 6xx (the owner, 2026-12-07) and the 720.
      */
     static final String STEVENMXZ_R3_TAG = "v40";
-    static final int[] STEVENMXZ_R3_ADRENO = { 640, 650, 660, 720 };
+
+    /** The Adreno models whose default Turnip is R3: every 6xx and the 720. */
+    static boolean r3Adreno(int number) {
+        return (number >= 600 && number < 700) || number == 720;
+    }
 
     private static int deviceAdreno = -1;
 
@@ -126,10 +131,10 @@ final class GpuDriverCatalog {
         new Source("Whitebelyash Turnip", "whitebelyash/freedreno_turnip-CI", false, true),
         // The GTA IV recomp port's driver on its Adreno 650 test device (Turnip v26.3.0-R6, release v37): offered to
         // the Adreno 6xx reporters (#8, #11). Releases also carry Gen8 (Adreno 8xx) and One UI zips.
-        // Turnip v27.0.0-R3 is the recommended release on the Adreno 640 / 650 / 660 / 720 (STEVENMXZ_R3_TAG). The repository
+        // Turnip v27.0.0-R3 is the recommended release on the Adreno 6xx and 720 (STEVENMXZ_R3_TAG, r3Adreno). The repository
         // also publishes Qualcomm builds; they are listed, and kept as "Not recommended" once installed.
         new Source("StevenMXZ Turnip", "StevenMXZ/Adreno-Tools-Drivers", false, true,
-            GpuDriverStore.Vendor.ADRENO, ".zip", STEVENMXZ_R3_TAG, STEVENMXZ_R3_ADRENO),
+            GpuDriverStore.Vendor.ADRENO, ".zip", STEVENMXZ_R3_TAG, GpuDriverCatalog::r3Adreno),
         // Each release also has a glibc "-EMULATOR.zip" that cannot load on Android.
         new Source("PanVK-kbase (Mesa)", "zenithblue-oss/panvk-kbase-android", true, true,
             GpuDriverStore.Vendor.MALI, ".adpkg.zip", PANVK_RECOMMENDED_TAG, null)));

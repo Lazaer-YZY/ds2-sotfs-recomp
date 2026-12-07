@@ -188,6 +188,7 @@ void InputSystem::RefreshDevices() {
     if (std::none_of(seen.begin(), seen.end(),
                      [&](const DeviceInfo& d) { return d.id == old.id; })) {
       active_devices_.Forget(old.id);
+      active_pad_.Forget(old.id);
       changed = true;
     }
   }
@@ -247,7 +248,9 @@ X_RESULT InputSystem::GetCapabilities(uint32_t user_index, uint32_t flags,
 
   // Prefer the pad in hand, so button glyphs follow it rather than whichever
   // device enumerated first.
-  DeviceId chosen = active_devices_.Active(user_index);
+  DeviceId chosen = single_active_pad_ && active_pad_.Active(user_index) != DeviceId::kInvalid
+                        ? active_pad_.Active(user_index)
+                        : active_devices_.Active(user_index);
   if (std::find(ids.begin(), ids.end(), chosen) == ids.end()) {
     chosen = ids.front();
   }
@@ -286,6 +289,25 @@ X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
       }
     }
     active_devices_.Observe(user_index, id, state.gamepad);
+    if (single_active_pad_) {
+      const DeviceInfo* info = DeviceInfoFor(id);
+      if (info && !info->synthetic) {
+        const PadClaim claim = active_pad_.Observe(user_index, id, state.gamepad);
+        if (claim != PadClaim::kNone) {
+          REXLOG_INFO("input: player {} now uses controller {} '{}' ({})", user_index + 1, info->ordinal,
+                      info->name,
+                      claim == PadClaim::kButton    ? "button"
+                      : claim == PadClaim::kTrigger ? "trigger"
+                                                    : "stick");
+        }
+        if (!FeedsUser(user_index, id)) {
+          // Still connected (the game must not see its controller vanish), but neutral.
+          const auto packet = state.packet_number;
+          state = {};
+          state.packet_number = packet;
+        }
+      }
+    }
     if (!any) {
       merged = state;
       any = true;
@@ -301,6 +323,19 @@ X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
     *out_state = merged;
   }
   return X_ERROR_SUCCESS;
+}
+
+bool InputSystem::FeedsUser(uint32_t user_index, DeviceId id) const {
+  if (!single_active_pad_) {
+    return true;
+  }
+  const DeviceInfo* info = DeviceInfoFor(id);
+  if (!info || info->synthetic) {
+    return true;
+  }
+  // Until a pad has been used, none feeds the user: a stuck entry never gets in, and the first press on a real pad
+  // claims it (and that press already goes through, issue #28's START at the title).
+  return active_pad_.Active(user_index) == id;
 }
 
 X_RESULT InputSystem::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration) {
@@ -331,6 +366,9 @@ X_RESULT InputSystem::SetState(uint32_t user_index, X_INPUT_VIBRATION* vibration
     const DeviceInfo* info = DeviceInfoFor(id);
     if (!driver || !info) {
       continue;
+    }
+    if (!info->synthetic && !FeedsUser(user_index, id)) {
+      continue;  // single_active_pad_: only the pad in the player's hands buzzes
     }
     X_RESULT result = driver->SetDeviceVibration(id, vibration);
     if (info->synthetic) {

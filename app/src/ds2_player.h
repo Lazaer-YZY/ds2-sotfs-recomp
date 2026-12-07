@@ -19,6 +19,10 @@ constexpr uint32_t kStamina = 0x140;     // float current stamina
 constexpr uint32_t kStaminaMax = 0x148;  // float
 // Souls: +0x374 points to +0x28 of an object of class 0x820252C4 that keeps the count at +0x138.
 constexpr uint32_t kSoulsLink = 0x374, kSoulsLinkOffset = 0x28, kSoulsClass = 0x820252C4, kSouls = 0x138;
+// In the same stats object: soul level and soul memory (all souls ever earned; a second copy at +0x148), as in PC 1.0's
+// PlayerParam (soul level 0x1C before the souls, soul memory 8 after). Thor probe 2026-11-29 (DS2_EQUIP_PROBE2): the
+// owner's character 52 / 126161, the bench character 1 / 30. The save sync's comparison uses them (SaveSync.java).
+constexpr uint32_t kSoulLevel = 0x11C, kSoulMemory = 0x140;
 
 // The most recently constructed player object that has not been destroyed, 0 if none. Any thread; lock-free.
 // Not necessarily the local player: NPCs are player objects too (type 4 at kType; Thor, 2026-11-22: in Majula the

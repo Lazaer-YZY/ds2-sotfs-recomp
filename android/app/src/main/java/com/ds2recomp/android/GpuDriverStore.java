@@ -58,9 +58,10 @@ final class GpuDriverStore {
     static final long BUNDLED_TURNIP_LIBRARY_BYTES = 14_300_664L;
     /**
      * The APK also carries StevenMXZ's Turnip v27.0.0-R3 (Mesa 27.0-devel, release v40; build_android.sh fetches and
-     * checks it), the default on the Adreno 640 / 650 / 660 / 720 (GpuDriverCatalog.STEVENMXZ_R3_ADRENO; the owner,
-     * 2026-11-26: "Yes. That sounds good."). Stable Turnip v2 crashes or draws wrong there (S10's 640 loses the GPU at
-     * 720p / 30, #24's 660 and #30's 650 crash, #34's 720 draws rainbow ground) and R3 does not; R3 draws the scene
+     * checks it), the default on the Adreno 6xx and 720 (GpuDriverCatalog.r3Adreno; the owner, 2026-11-26: "Yes. That
+     * sounds good." for the 640 / 650 / 660 / 720, every 6xx from 0.6.1 after #47's 642L). Stable Turnip v2 crashes
+     * or draws wrong there (S10's 640 loses the GPU at 720p / 30, #24's 660 and #30's 650 crash, #34's 720 draws
+     * rainbow ground, #47's 642L closes) and R3 does not; R3 draws the scene
      * nearly black on the Adreno 740, so the other GPUs keep Stable Turnip v2. The directory is the slug of the
      * release's zip, so a copy downloaded from the GPU driver page is the same package. A player's own choice stays.
      */
@@ -325,12 +326,9 @@ final class GpuDriverStore {
             || driver.metadata.name.toLowerCase(Locale.ROOT).contains("turnip"));
     }
 
-    /** This device's default Turnip is the bundled R3 (Adreno 640 / 650 / 660 / 720), not Stable Turnip v2. */
+    /** This device's default Turnip is the bundled R3 (every Adreno 6xx and the 720), not Stable Turnip v2. */
     static boolean bundledR3Default() {
-        if (vendor() != Vendor.ADRENO) return false;
-        int number = GpuDriverCatalog.deviceAdreno();
-        for (int r3 : GpuDriverCatalog.STEVENMXZ_R3_ADRENO) if (number == r3) return true;
-        return false;
+        return vendor() == Vendor.ADRENO && GpuDriverCatalog.r3Adreno(GpuDriverCatalog.deviceAdreno());
     }
 
     /** The package id of this device's default Turnip (the one "no choice" runs). */

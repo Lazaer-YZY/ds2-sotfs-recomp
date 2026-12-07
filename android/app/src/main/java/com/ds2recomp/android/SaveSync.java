@@ -48,10 +48,12 @@ import java.util.regex.Pattern;
  * checksums keep a half-written or half-synced copy from ever being loaded.
  *
  * In: at the start, before the game reads its save (RuntimeActivity.onCreate, after a restore), a copy from another
- * device that this device has not taken yet is taken when this device's save has not changed since the last sync
- * (or it has none): the current save goes to user_before_restore/ as with a restore. When both changed, the game
- * starts on this device's save and asks which one to keep. A copy whose files don't match its marker yet (still
- * syncing) waits for the next start.
+ * device that this device has not taken yet is taken by itself only when this device has no save. Otherwise the game
+ * starts on this device's save and asks which one to keep, the two side by side: soul level, soul memory and souls
+ * (noted from the running game every minute and carried in the marker; the owner, 2026-11-29: "just want to make sure
+ * it's dont automatically override a newer save"), and when each was saved. The one behind (less soul memory, or
+ * without it an older save) is marked, and choosing it asks once more. The replaced save goes to user_before_restore/
+ * as with a restore. A copy whose files don't match its marker yet (still syncing) waits for the next start.
  */
 final class SaveSync {
     private static final String TAG = "ds2recomp";
@@ -66,10 +68,14 @@ final class SaveSync {
     private static final String LAST_WHAT = "last_what";
     /** A copy prepared to be taken at the next start (the player chose it): its id. */
     private static final String PENDING_ID = "pending_id";
+    /** That copy's progress (Summary text), this device's once it is taken. */
+    private static final String PENDING_SUMMARY = "pending_summary";
+    /** This device's save's progress (Summary text), noted from the running game. */
+    private static final String LOCAL_SUMMARY = "local_summary";
 
     static final String SYNC_DIR = "DS2 save sync";
     static final String MARKER = "DS2 sync.txt";
-    private static final Pattern LINE = Pattern.compile("(?m)^(id|device|device_name|saved)=(.*)$");
+    private static final Pattern LINE = Pattern.compile("(?m)^(id|device|device_name|saved|summary)=(.*)$");
     private static final Pattern FILE_LINE = Pattern.compile("(?m)^file=(\\d+) ([0-9a-f]{32}) (.+)$");
 
     private SaveSync() {}
@@ -140,11 +146,71 @@ final class SaveSync {
         return time == 0 || what == null ? null : context.getString(R.string.sync_last, SaveBackups.label(time), what);
     }
 
+    // Progress -------------------------------------------------------------------------------------------------
+
+    /** A save's progress: soul level, soul memory, souls ("sl=52;sm=126161;souls=0"); -1 where not known. */
+    static final class Summary {
+        final int level;
+        final long soulMemory, souls;
+
+        private Summary(int level, long soulMemory, long souls) {
+            this.level = level;
+            this.soulMemory = soulMemory;
+            this.souls = souls;
+        }
+
+        static Summary parse(String text) {
+            int level = -1;
+            long memory = -1, souls = -1;
+            if (text != null) {
+                for (String part : text.split(";")) {
+                    int eq = part.indexOf('=');
+                    if (eq <= 0) continue;
+                    try {
+                        long value = Long.parseLong(part.substring(eq + 1).trim());
+                        switch (part.substring(0, eq).trim()) {
+                            case "sl": level = (int) value; break;
+                            case "sm": memory = value; break;
+                            case "souls": souls = value; break;
+                            default: break;
+                        }
+                    } catch (NumberFormatException ignored) {
+                        // Unknown.
+                    }
+                }
+            }
+            return new Summary(level, memory, souls);
+        }
+
+        boolean known() { return level > 0 && soulMemory >= 0; }
+
+        String describe(Context context) {
+            if (!known()) return context.getString(R.string.sync_progress_unknown);
+            return context.getString(R.string.sync_progress, level,
+                String.format(Locale.getDefault(), "%,d", soulMemory));
+        }
+    }
+
+    /** Notes the running game's progress for this device's save (the backup thread, every minute; export). */
+    static void noteLocalSummary(Context context) {
+        String text;
+        try {
+            text = RuntimeActivity.nativeSaveSummary();
+        } catch (Throwable e) {  // the game's library not loaded yet
+            return;
+        }
+        if (text == null || !Summary.parse(text).known()) return;
+        SharedPreferences prefs = prefs(context);
+        if (!text.equals(prefs.getString(LOCAL_SUMMARY, ""))) prefs.edit().putString(LOCAL_SUMMARY, text).apply();
+    }
+
     // The copy's marker ------------------------------------------------------------------------------------------
 
     static final class Marker {
         final String id, device, deviceName, text;
         final long saved;
+        /** The copy's progress (Summary text), "" from an older version. */
+        final String summary;
         /** Path from the sync folder ("<xuid>/465307E4/...") -> {size, md5}. */
         final Map<String, String[]> files = new LinkedHashMap<>();
 
@@ -156,6 +222,7 @@ final class SaveSync {
             id = values.get("id");
             device = values.get("device");
             deviceName = values.containsKey("device_name") ? values.get("device_name") : "?";
+            summary = values.containsKey("summary") ? values.get("summary") : "";
             long time = 0;
             try {
                 time = Long.parseLong(values.containsKey("saved") ? values.get("saved") : "0");
@@ -259,6 +326,7 @@ final class SaveSync {
             if (saves.isEmpty()) return false;
             SharedPreferences prefs = prefs(context);
             if (!force && SaveBackups.sameSignature(before, prefs.getString(LOCAL_SIGNATURE, ""))) return false;
+            noteLocalSummary(context);
             String self = deviceId(context);
             Marker remote = readRemote(context);
             if (!overwrite && remote != null && !remote.id.equals(prefs.getString(LAST_ID, ""))
@@ -284,9 +352,10 @@ final class SaveSync {
             if (!before.equals(SaveBackups.signature(user))) throw new SaveBackups.SaveChanged();
             String id = UUID.randomUUID().toString();
             String text = "Dark Souls II (Android port): the synced save. Share this folder with Syncthing (or any sync"
-                + " app) between your devices; each one takes the newest save when the game starts.\n"
+                + " app) between your devices; each one asks before it loads a save from another device.\n"
                 + "id=" + id + "\ndevice=" + self + "\ndevice_name=" + deviceName(context)
-                + "\nsaved=" + totals[2] + "\nfiles=" + totals[0] + "\nbytes=" + totals[1] + "\n" + lines + times;
+                + "\nsaved=" + totals[2] + "\nsummary=" + prefs.getString(LOCAL_SUMMARY, "")
+                + "\nfiles=" + totals[0] + "\nbytes=" + totals[1] + "\n" + lines + times;
             Uri marker = child(resolver, tree, dir, MARKER, false);
             if (marker == null) marker = SaveBackups.create(resolver, dir, "text/plain", MARKER);
             try (OutputStream output = resolver.openOutputStream(marker, "wt")) {
@@ -419,7 +488,8 @@ final class SaveSync {
                 File pending = new File(root, SaveBackups.PENDING);
                 SaveBackups.deleteRecursively(pending);
                 if (!staging.renameTo(pending)) throw new IOException("cannot move " + staging);
-                prefs(context).edit().putString(PENDING_ID, remote.id + "|" + remote.deviceName).commit();
+                prefs(context).edit().putString(PENDING_ID, remote.id + "|" + remote.deviceName)
+                    .putString(PENDING_SUMMARY, remote.summary).commit();
                 Log.i(TAG, "save sync: the save from " + remote.deviceName + " (copy " + remote.id
                     + ") waits for the start");
             } catch (IOException | RuntimeException e) {
@@ -455,6 +525,7 @@ final class SaveSync {
             String id = bar > 0 ? pendingId.substring(0, bar) : pendingId;
             String name = bar > 0 ? pendingId.substring(bar + 1) : "?";
             prefs.edit().remove(PENDING_ID).putString(LAST_ID, id).putString(LOCAL_SIGNATURE, SaveBackups.signature(user))
+                .putString(LOCAL_SUMMARY, prefs.getString(PENDING_SUMMARY, "")).remove(PENDING_SUMMARY)
                 .putLong(LAST_TIME, System.currentTimeMillis())
                 .putString(LAST_WHAT, context.getString(R.string.sync_received, name)).commit();
             return new StartResult(context.getString(R.string.sync_taken, name), null);
@@ -463,6 +534,13 @@ final class SaveSync {
         Marker remote = readRemote(context);
         if (remote == null || remote.id.equals(prefs.getString(LAST_ID, "")) || remote.device.equals(deviceId(context))) {
             return null;
+        }
+        // This device has a save: never replaced without asking (the player compares the two).
+        if (SaveBackups.hasSave(context)) {
+            Log.i(TAG, "save sync: copy " + remote.id + " from " + remote.deviceName + " (" + remote.summary
+                + ") vs this save (" + prefs.getString(LOCAL_SUMMARY, "") + (localChanged(context) ? ", changed" : "")
+                + "): asking");
+            return new StartResult(null, remote);
         }
         if (localChanged(context)) {
             String now = SaveBackups.signature(user);
@@ -493,7 +571,7 @@ final class SaveSync {
         if (applied == null || SaveBackups.hasPendingRestore(context)) {
             return new StartResult(context.getString(R.string.sync_failed, "restore"), null);
         }
-        prefs.edit().remove(PENDING_ID).putString(LAST_ID, remote.id)
+        prefs.edit().remove(PENDING_ID).putString(LAST_ID, remote.id).putString(LOCAL_SUMMARY, remote.summary)
             .putString(LOCAL_SIGNATURE, SaveBackups.signature(user)).putLong(LAST_TIME, System.currentTimeMillis())
             .putString(LAST_WHAT, context.getString(R.string.sync_received, remote.deviceName)).commit();
         Log.i(TAG, "save sync: took the save from " + remote.deviceName + " (copy " + remote.id + ")");
@@ -517,31 +595,147 @@ final class SaveSync {
         return result;
     }
 
-    /** Both devices changed the save: which one stays (the other device's means a restart). */
-    static void askConflict(RuntimeActivity activity, Marker remote) {
-        long local = localSaved(activity);
-        new AlertDialog.Builder(activity)
+    /** Which of two saves is further along: >0 the other device's, <0 this device's, 0 not known or the same. */
+    static int ahead(Summary mine, long mineSaved, Summary theirs, long theirsSaved) {
+        if (mine.known() && theirs.known()) {
+            if (theirs.soulMemory != mine.soulMemory) return Long.compare(theirs.soulMemory, mine.soulMemory);
+            if (theirs.level != mine.level) return Integer.compare(theirs.level, mine.level);
+            return 0;
+        }
+        // Without progress on both sides (a copy from an older version): the newer save counts as further along.
+        if (mineSaved > 0 && theirsSaved > 0 && Math.abs(theirsSaved - mineSaved) > 60_000) {
+            return Long.compare(theirsSaved, mineSaved);
+        }
+        return 0;
+    }
+
+    /**
+     * Another device's save is in the sync folder: the two side by side, and the player picks. The one behind is marked
+     * in amber, and choosing it asks once more. Using the other device's save restarts the game; keeping this one
+     * sends it to the folder over the other copy (that device then asks the same at its next start).
+     */
+    static AlertDialog askConflict(RuntimeActivity activity, Marker remote) {
+        SharedPreferences prefs = prefs(activity);
+        long localTime = localSaved(activity);
+        boolean hasSave = SaveBackups.hasSave(activity);
+        Summary mine = Summary.parse(prefs.getString(LOCAL_SUMMARY, ""));
+        Summary theirs = Summary.parse(remote.summary);
+        int ahead = hasSave ? ahead(mine, localTime, theirs, remote.saved) : 1;
+        android.text.SpannableStringBuilder text = new android.text.SpannableStringBuilder();
+        appendSide(activity, text, activity.getString(R.string.sync_side_other, remote.deviceName), remote.when(),
+            theirs, ahead < 0);
+        text.append("\n\n");
+        if (hasSave) {
+            appendSide(activity, text, activity.getString(R.string.sync_side_this, deviceName(activity)),
+                localTime > 0 ? SaveBackups.label(localTime) : "?", mine, ahead > 0);
+        } else {
+            text.append(activity.getString(R.string.sync_side_this_none));
+        }
+        text.append("\n\n");
+        if (ahead != 0 && hasSave) {
+            int start = text.length();
+            text.append(activity.getString(ahead > 0 ? R.string.sync_this_behind : R.string.sync_other_behind,
+                remote.deviceName));
+            text.setSpan(new android.text.style.ForegroundColorSpan(RuntimeActivity.PAUSE_AMBER), start, text.length(),
+                android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, text.length(),
+                android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.append("\n\n");
+        }
+        text.append(activity.getString(R.string.sync_choice_note));
+        Log.i(TAG, "save sync: asking (other " + remote.summary + " " + remote.when() + "; this "
+            + prefs.getString(LOCAL_SUMMARY, "") + "; ahead " + ahead + ")");
+        return new AlertDialog.Builder(activity)
             .setTitle(activity.getString(R.string.sync_conflict_title))
-            .setMessage(activity.getString(R.string.sync_conflict_message, deviceName(activity),
-                local > 0 ? SaveBackups.label(local) : "?", remote.deviceName, remote.when()))
+            .setMessage(text)
             .setCancelable(false)
-            .setPositiveButton(activity.getString(R.string.sync_use_other, remote.deviceName),
-                (d, which) -> takeAndRestart(activity, remote))
-            .setNegativeButton(activity.getString(R.string.sync_keep_this),
-                (d, which) -> sendInBackground(activity, true, true))
+            .setPositiveButton(activity.getString(R.string.sync_use_other, remote.deviceName), (d, which) -> {
+                if (ahead < 0) {
+                    confirmBehind(activity, activity.getString(R.string.sync_confirm_other, remote.deviceName),
+                        () -> takeAndRestart(activity, remote));
+                } else {
+                    takeAndRestart(activity, remote);
+                }
+            })
+            .setNegativeButton(activity.getString(R.string.sync_keep_this), (d, which) -> {
+                if (ahead > 0) {
+                    confirmBehind(activity, activity.getString(R.string.sync_confirm_this, remote.deviceName),
+                        () -> sendInBackground(activity, true, true));
+                } else {
+                    sendInBackground(activity, true, true);
+                }
+            })
             .setNeutralButton(activity.getString(R.string.backup_not_now), null)
             .show();
     }
 
-    /** A newer copy from another device while the game runs: taking it means a restart. */
-    static void offerTake(RuntimeActivity activity, Marker remote) {
+    /**
+     * Development test of the comparison (debug launches: --es DS2_SYNC_DIALOG_TEST sm=1000,sl=5[,click]): once a
+     * character is loaded, notes its progress as this device's and shows the dialog against a made-up copy from
+     * "Test device" with that progress, saved an hour ago; "click" presses "Use the save from Test device" 4 s later
+     * (the second question when it is behind). Never reaches the sync folder: Use fails with "No sync folder".
+     */
+    static void dialogTest(RuntimeActivity activity, android.os.Handler handler, String spec) {
+        handler.postDelayed(new Runnable() {
+            int tries;
+
+            @Override
+            public void run() {
+                String live;
+                try {
+                    live = RuntimeActivity.nativeSaveSummary();
+                } catch (Throwable e) {
+                    live = "";
+                }
+                if ((live == null || live.isEmpty()) && ++tries < 120) {
+                    handler.postDelayed(this, 2000);
+                    return;
+                }
+                Log.i(TAG, "save sync test: live progress '" + live + "'");
+                if (live != null && !live.isEmpty()) prefs(activity).edit().putString(LOCAL_SUMMARY, live).commit();
+                String summary = spec.replace(',', ';').replace(";click", "");  // commas: adb shell splits at ';'
+                Marker fake = Marker.parse("id=test-" + System.currentTimeMillis() + "\ndevice=test-device\n"
+                    + "device_name=Test device\nsaved=" + (System.currentTimeMillis() - 3600_000L) + "\nsummary="
+                    + summary + "\nfile=1 00000000000000000000000000000000 x/465307E4/y\n");
+                handler.postDelayed(() -> {
+                    AlertDialog dialog = askConflict(activity, fake);
+                    if (spec.contains("click")) {
+                        handler.postDelayed(() -> {
+                            Log.i(TAG, "save sync test: pressing Use");
+                            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                        }, 4000);
+                    }
+                }, 8000);
+            }
+        }, 5000);
+    }
+
+    private static void appendSide(Context context, android.text.SpannableStringBuilder text, String title, String when,
+                                   Summary summary, boolean behind) {
+        int start = text.length();
+        text.append(title);
+        text.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, text.length(),
+            android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.append("\n").append(summary.describe(context)).append(context.getString(R.string.sync_saved_at, when));
+        if (behind) {
+            text.setSpan(new android.text.style.ForegroundColorSpan(RuntimeActivity.PAUSE_AMBER), start, text.length(),
+                android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+    }
+
+    /** Choosing the save that is behind: once more (Cancel goes back to nothing chosen; asked again next start). */
+    private static void confirmBehind(RuntimeActivity activity, String message, Runnable go) {
         new AlertDialog.Builder(activity)
-            .setTitle(activity.getString(R.string.sync_newer_title))
-            .setMessage(activity.getString(R.string.sync_newer_message, remote.deviceName, remote.when()))
-            .setPositiveButton(activity.getString(R.string.sync_use_other, remote.deviceName),
-                (d, which) -> takeAndRestart(activity, remote))
-            .setNegativeButton(activity.getString(R.string.backup_not_now), null)
+            .setTitle(activity.getString(R.string.sync_confirm_title))
+            .setMessage(message)
+            .setPositiveButton(activity.getString(R.string.sync_confirm_yes), (d, which) -> go.run())
+            .setNegativeButton(android.R.string.cancel, null)
             .show();
+    }
+
+    /** A copy from another device while the game runs (Sync now): the same comparison. */
+    static void offerTake(RuntimeActivity activity, Marker remote) {
+        askConflict(activity, remote);
     }
 
     private static void takeAndRestart(RuntimeActivity activity, Marker remote) {
@@ -597,11 +791,8 @@ final class SaveSync {
             SharedPreferences prefs = prefs(activity);
             boolean remoteNew = remote != null && !remote.id.equals(prefs.getString(LAST_ID, ""))
                 && !remote.device.equals(deviceId(activity));
-            boolean hasSave = SaveBackups.hasSave(activity);
-            boolean changed = localChanged(activity);
             activity.runOnUiThread(() -> {
-                if (remoteNew && hasSave && changed) askConflict(activity, remote);
-                else if (remoteNew) offerTake(activity, remote);
+                if (remoteNew) askConflict(activity, remote);
                 else sendInBackground(activity, prefs.getString(LAST_ID, "").isEmpty(), false);
             });
         }, "DS2 save sync now").start();

@@ -116,7 +116,7 @@ if has stage; then
   [ "$(sha256sum "$TURNIP_ZIP" | cut -d' ' -f1)" = "$TURNIP_SHA256" ] || die "$TURNIP_ZIP: checksum mismatch"
   mkdir -p "$REPO/android/app/src/main/assets/gpu_driver"
   cp -f "$TURNIP_ZIP" "$REPO/android/app/src/main/assets/gpu_driver/stable-turnip-V2.zip"
-  # The Adreno 640 / 650 / 660 / 720 default (GpuDriverStore.BUNDLED_R3_ASSET): StevenMXZ's Turnip v27.0.0-R3 (Mesa, MIT).
+  # The Adreno 6xx / 720 default (GpuDriverStore.BUNDLED_R3_ASSET): StevenMXZ's Turnip v27.0.0-R3 (Mesa, MIT).
   R3_URL=https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/download/v40/Turnip_v27.0.0-R3.zip
   R3_SHA256=3a3da776b614550fe8822363bfe7bacca8bc22a5e743d221c196333a54a07add
   R3_ZIP=$REPO/out/drivers/r3/Turnip_v27.0.0-R3.zip
