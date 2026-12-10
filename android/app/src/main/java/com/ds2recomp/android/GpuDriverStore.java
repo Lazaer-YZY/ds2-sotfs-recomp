@@ -231,25 +231,28 @@ final class GpuDriverStore {
             && !name.matches("(?s).*\\b(?:panvk|sysmem)\\b.*");
     }
 
+    /** Adreno numbers confirmed to play in Turnip's automatic (GMEM / autotune) mode; see needsTurnipSysmem. */
+    private static final java.util.Set<Integer> GMEM_CONFIRMED = new java.util.HashSet<>(java.util.Arrays.asList(
+        642, 735, 740));
+
     /**
-     * Turnip runs with TU_DEBUG=sysmem (no tiled GMEM rendering) on:
-     * - Adreno 710/720/722: the bundled Stable Turnip v2 supports them in sysmem mode only
-     *   (whitebelyash's release notes: "unstable, sysmem only").
-     * - Adreno 8xx: every whitebelyash release, Stable Turnip v2 included, says "GMEM rendering produces glitchy
-     *   picture on A830 (write page faults), disable it with TU_DEBUG=sysmem". The owner's S25 (Adreno 830) hung
-     *   the GPU at 1080p in GMEM (KGSL "GPU hang detected" in our context, 2026-11-22: frames of the G-buffer
-     *   normals, then VK_ERROR_DEVICE_LOST), and issue #2's Adreno 825 reported the same flashes and crash. The
-     *   other 8xx share the gen8 backend.
-     * - Adreno 650 / 660 (2026-11-25, with their first-start 540p, DeviceProfile): issue #24's Adreno 660 flickered
-     *   and closed in GMEM and ran 30 min at 540p in sysmem; #8's Adreno 650 played in sysmem.
-     * The number comes from the sysfs name, else the chip (DeviceProfile.adrenoNumber). CTRL -> GPU compatibility
-     * "gmem" still overrides this.
+     * Turnip runs with TU_DEBUG=sysmem (no tiled GMEM rendering) on every Adreno except the ones confirmed to play
+     * in Turnip's automatic mode (the owner, 2026-12-10: "leave gmem for devices that are confirmed to work but if we
+     * don't know, then sysmem is default"). Every Turnip hang or crash traced so far was in GMEM and went away in
+     * sysmem, and sysmem never lost speed where measured (Thor at 1080p: 39 fps vs autotune's 26; at 720p autotune
+     * already chose sysmem for the heavy passes):
+     * - Adreno 630 (#52), 640 (the S10: "submit failed" / device lost at Things Betwixt at the 30 fps cap; its
+     *   80-min sysmem soak ran clean), 650 / 660 (#8, #24), 710 / 720 / 722 (Stable Turnip v2 supports them in sysmem
+     *   only), 8xx (the owner's S25 and #2's 825: GMEM hangs; whitebelyash's notes say to use sysmem on A830).
+     * Automatic mode stays on: Adreno 740 (the Thor, the owner's playthrough), 735 (#31 plays on Stable Turnip v2),
+     * 642 / 642L (#47 and #53 play on Turnip v27.0.0-R3). Add a GPU here only from a report of it playing in
+     * automatic mode. The number comes from the sysfs name, else the chip (DeviceProfile.adrenoNumber); unknown (0)
+     * means sysmem. Menu -> GPU compatibility "Tiled (gmem)" still overrides this.
      */
     static boolean needsTurnipSysmem(String model, Metadata metadata) {
         if (metadata == null || metadata.isPanVk()) return false;
         int number = DeviceProfile.adrenoNumber(model, DeviceProfile.socModel());
-        return number == 650 || number == 660 || number == 710 || number == 720 || number == 722
-            || (number >= 800 && number < 900);
+        return !GMEM_CONFIRMED.contains(number);
     }
 
     /** DS2_VK_CUSTOM_DRIVER_MODE for a package: the player's choice, else its default. */

@@ -49,6 +49,8 @@ public final class RuntimeActivity extends SDLActivity {
     private boolean gamePaused;
     /** CTRL "Pause when the game leaves the screen" (on by default). */
     static final String PAUSE_IN_BACKGROUND = "pause_in_background";
+    /** CTRL "Larger sound buffer" (#53), read at start. */
+    static final String AUDIO_BUFFER = "audio_buffer";
     /** The bottom screen of dual-screen devices (CompanionScreen), null until the game's views exist. */
     private CompanionScreen companion;
     /** Why the renderer could not start with the selected driver; set from native code. */
@@ -282,6 +284,13 @@ public final class RuntimeActivity extends SDLActivity {
         // mipmapped textures (anisotropic_override 3); off samples each texture once per pixel, cheaper on GPUs short
         // of texture bandwidth (a test for Mali, issue #21).
         if (!render.getBoolean("aniso", true)) args.add("--anisotropic_override=0");
+        // Larger sound buffer (CTRL, #53: an iQOO Z7 crackled when the audio threads stalled 12-50 ms and the ~30 ms
+        // queued ran dry): up to 16 frames queued, catch-ups below 14 (~75 ms ahead instead of ~32; that much more
+        // sound delay). Thor A/B (2026-12-09, 12/10): no silent frames or repeats in gameplay either way.
+        if (render.getBoolean(AUDIO_BUFFER, false)) {
+            args.add("--audio_maxqframes=16");
+            args.add("--audio_pace_low_frames=14");
+        }
         // Anti-aliasing (CTRL, also switched live): FXAA on the 3D scene before the 2D layer (the resolve feed of the
         // scene; not with 1440p's resolution scaling, which has no resolve feeding). The swap post effect stays off.
         args.add("--swap_post_effect=none");
@@ -306,7 +315,7 @@ public final class RuntimeActivity extends SDLActivity {
     static String nextStartState(SharedPreferences render) {
         return render.getString("language", DEFAULT_LANGUAGE) + "|" + render.getString("render_height", DEFAULT_RENDER_HEIGHT)
             + "|" + render.getBoolean("fsr", false) + "|" + render.getBoolean("wide", false)
-            + "|" + render.getBoolean("aniso", true)
+            + "|" + render.getBoolean("aniso", true) + "|" + render.getBoolean(AUDIO_BUFFER, false)
             + "|" + render.getBoolean("debug_log", DEFAULT_DEBUG_LOG) + "|" + panel120Wanted(render)
             + "|" + render.getBoolean("compat_shortcuts", false) + "|" + render.getBoolean("compat_gpl", false)
             + "|" + render.getBoolean("compat_dynrender", false) + "|" + render.getString("compat_tu_mode", "")
@@ -425,12 +434,14 @@ public final class RuntimeActivity extends SDLActivity {
 
     /** After CTRL changed a next-start setting: restart now (progress since the last save is lost) or later. */
     void offerRestart() {
-        new android.app.AlertDialog.Builder(this)
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
             .setTitle(getString(R.string.restart_title))
             .setMessage(getString(R.string.restart_message))
-            .setPositiveButton(getString(R.string.restart_now), (dialog, which) -> restartGame())
+            .setPositiveButton(getString(R.string.restart_now), (d, which) -> restartGame())
             .setNegativeButton(getString(R.string.restart_later), null)
-            .show();
+            .create();
+        dialog.show();
+        MenuDialog.padButtons(dialog, PadRemap.confirmSwapped(renderPrefs(this)));
     }
 
     /** Restarts the game in a new process (CTRL's next-start settings, a restored save backup). */
@@ -502,37 +513,42 @@ public final class RuntimeActivity extends SDLActivity {
     static final int PAUSE_AMBER = 0xFFFFB300;
 
     void confirmExit() {
-        new android.app.AlertDialog.Builder(this)
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
             .setTitle(getString(R.string.exit_title))
             .setMessage(getString(R.string.exit_message))
-            .setPositiveButton(getString(R.string.exit_confirm), (dialog, which) -> exitGame())
+            .setPositiveButton(getString(R.string.exit_confirm), (d, which) -> exitGame())
             .setNegativeButton(getString(R.string.touch_cancel), null)
-            .show();
+            .create();
+        dialog.show();
+        MenuDialog.padButtons(dialog, PadRemap.confirmSwapped(renderPrefs(this)));
     }
 
     private void exitGame() {
-        android.util.Log.i("ds2recomp", "exit from CTRL");
-        // The last save goes to the sync folder before the process ends (a few seconds at most).
-        if (SaveSync.folder(this) != null) {
-            Thread last = new Thread(() -> {
-                try {
-                    SaveSync.export(this, false, false);
-                } catch (java.io.IOException | RuntimeException e) {
-                    android.util.Log.i("ds2recomp", "save sync at exit: " + e.getMessage());
-                }
-            }, "DS2 save sync exit");
-            last.start();
-            try {
-                last.join(5000);
-            } catch (InterruptedException ignored) {
-                // Exit anyway.
-            }
-        }
+        android.util.Log.i("ds2recomp", "exit from the menu");
+        lastSaveSync();
         if (touchControls != null) touchControls.clearTouches();
         stopSaveBackups();
         GpuDriverStore.clearBootPending(this);  // a chosen exit is not a failed start, however soon it came
         finishAndRemoveTask();
         Runtime.getRuntime().exit(0);
+    }
+
+    /** The last save goes to the sync folder before the process ends (a few seconds at most). */
+    private void lastSaveSync() {
+        if (SaveSync.folder(this) == null) return;
+        Thread last = new Thread(() -> {
+            try {
+                SaveSync.export(this, false, false);
+            } catch (java.io.IOException | RuntimeException e) {
+                android.util.Log.i("ds2recomp", "save sync at exit: " + e.getMessage());
+            }
+        }, "DS2 save sync exit");
+        last.start();
+        try {
+            last.join(5000);
+        } catch (InterruptedException ignored) {
+            // Exit anyway.
+        }
     }
 
     /** Asks for the panel's 120 Hz mode at the current resolution (the Thor: 60 and 120 Hz). */
@@ -589,6 +605,18 @@ public final class RuntimeActivity extends SDLActivity {
         if (supported) getWindow().setSustainedPerformanceMode(want);
         sustainedState = supported ? (want ? "on" : "off") : "not supported";
         android.util.Log.i("ds2recomp", "sustained performance mode: " + sustainedState);
+    }
+
+    /**
+     * Keeps the manifest's sensorLandscape. SDL asks again when it creates the game window, and for a resizable
+     * window with no orientation hint it asks for FULL_USER, which follows the system rotation lock: with
+     * Auto-rotate off the game turned portrait (#37).
+     */
+    @Override
+    public void setOrientationBis(int w, int h, boolean resizable, String hint) {
+        android.util.Log.i("ds2recomp", "orientation: sensorLandscape (SDL asked w=" + w + " h=" + h
+                + " resizable=" + resizable + ")");
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
     @Override
@@ -691,7 +719,7 @@ public final class RuntimeActivity extends SDLActivity {
     private boolean padBackDown, padStartDown;
     private final Runnable ctrlShortcut = () -> {
         if (padBackDown && padStartDown && touchControls != null) {
-            android.util.Log.i("ds2recomp", "CTRL from the controller (Back + Start)");
+            android.util.Log.i("ds2recomp", "Menu from the controller (Back + Start)");
             touchControls.openSettingsFromController();
         }
     };
@@ -1065,6 +1093,27 @@ public final class RuntimeActivity extends SDLActivity {
 
     @Override
     protected void onDestroy() {
+        // Quit everywhere (the owner, 2026-12-09, as in the DS3 port: "ensure the game actually closes when we click
+        // quit etc."). The game ends only with this process: SDL's onDestroy sends a quit event the recompiled game
+        // never reads and waits 1 s, so swiping the game away in Recents (or Close all) left its threads running in a
+        // hidden process. An activity that is finishing now ends the process; a 6-s fallback kills it if
+        // SDL's teardown hangs.
+        boolean ending = isFinishing();
+        if (ending) {
+            android.util.Log.i("ds2recomp", "quit: the game activity is finishing (swiped away or closed): ending the game");
+            Thread fallback = new Thread(() -> {
+                try {
+                    Thread.sleep(6000);
+                } catch (InterruptedException ignored) {
+                    // End now.
+                }
+                android.util.Log.i("ds2recomp", "quit: teardown did not end the process within 6 s: killing it");
+                android.os.Process.killProcess(android.os.Process.myPid());
+            }, "DS2 quit (late)");
+            fallback.setDaemon(true);
+            fallback.start();
+            lastSaveSync();
+        }
         if (touchControls != null) touchControls.clearTouches();
         stopSaveBackups();
         bootHandler.removeCallbacks(bootSettled);
@@ -1083,6 +1132,19 @@ public final class RuntimeActivity extends SDLActivity {
             startActivity(intent);
             Runtime.getRuntime().exit(0);
         }
+        if (ending) Runtime.getRuntime().exit(0);
+    }
+
+    /**
+     * An ARMv8.0 CPU stops with SIGILL at the first native call (#54). Started past the launcher's check (adb, a
+     * shortcut), the game library is not loaded at all: SDL then shows its error dialog with this reason and the
+     * native calls below stay off (mBrokenLibraries).
+     */
+    @Override
+    public void loadLibraries() {
+        String cpuProblem = CpuSupport.unsupportedReason();
+        if (cpuProblem != null) throw new UnsatisfiedLinkError(cpuProblem);
+        super.loadLibraries();
     }
 
     @Override

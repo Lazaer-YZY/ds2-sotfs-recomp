@@ -28,6 +28,15 @@ final class PadRemap {
         return render.getString("pad_map", "");
     }
 
+    /**
+     * The player's map sends the game's A (confirm) from the B button and its B (back) from A (the "Swap A and B"
+     * preset, Nintendo-style pads): the menu (MenuDialog) swaps its confirm and back the same way.
+     */
+    static boolean confirmSwapped(SharedPreferences render) {
+        int[] targets = parse(setting(render));
+        return targets[1] == 0 && targets[0] == 1;
+    }
+
     /** Target index of each button from a stored map (as labelled where missing or unknown). */
     private static int[] parse(String map) {
         int[] targets = new int[IDS.length];

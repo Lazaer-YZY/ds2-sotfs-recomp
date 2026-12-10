@@ -52,8 +52,8 @@ tested. Reports from more phones help ([help test](#help-test)).
 | Others | Xclipse (Exynos), Mali-G610 / G710 / Immortalis, ... | No reports yet | Reports welcome |
 
 **R3** is StevenMXZ's Turnip v27.0.0-R3, a newer build of the same open-source driver. From 0.5.11 the app carries it
-and uses it by default on the Adreno 640 / 650 / 660 / 720; other GPUs keep Stable Turnip v2. A driver you pick
-yourself (CTRL → Troubleshooting → GPU driver) stays. **Mali:** we have no Mali device, so Mali support improves only
+and uses it by default on every Adreno 6xx (from 0.6.1) and the 720; other GPUs keep Stable Turnip v2. A driver you pick
+yourself (Menu → Advanced → GPU driver) stays. **Mali:** we have no Mali device, so Mali support improves only
 through players' tests and logs; a contributor with a Mali phone would be very welcome.
 
 ## What it is
@@ -79,10 +79,10 @@ which the app ships and loads by itself; also played on a Samsung Galaxy S25 (Sn
 - **Anti-aliasing** (FXAA) on the 3D scene only, so the HUD and text stay sharp.
 - **Second screen HUD** on dual-screen handhelds such as the AYN Thor (see below).
 - The game's own languages: English, French, German, Italian, Spanish, Brazilian Portuguese, Polish, Russian,
-  Japanese, Korean and Traditional Chinese (CTRL, "Game language").
-- Simple cheats in CTRL: infinite HP, infinite stamina, no equipment wear, and +10,000 souls.
+  Japanese, Korean and Traditional Chinese (Menu → Game → Language).
+- Simple cheats in the Menu: infinite HP, infinite stamina, no equipment wear, and +10,000 souls.
 - Touch controls with an editable layout and optional drag-to-look, or any game controller with its own button
-  mapping; **Pause game** (CTRL, and by itself when the game leaves the screen); save backups to a folder of your
+  mapping; **Pause game** (Menu, and by itself when the game leaves the screen); save backups to a folder of your
   choice and a **sync folder** to carry one save between devices with Syncthing or a similar app; a GPU driver
   manager, GPU compatibility options, a performance overlay, and **Report a problem on GitHub** (logs and a prefilled issue form) straight from the phone.
 - Known issues: short frame-time dips while new areas stream in; the heaviest views (the burning gate in the Forest
@@ -92,7 +92,7 @@ which the app ships and loads by itself; also played on a Samsung Galaxy S25 (Sn
 
 ## Second screen (AYN Thor and other dual-screen handhelds)
 
-On a device with a second display, CTRL → **Second screen HUD** moves the HUD to the bottom screen: HP and stamina,
+On a device with a second display, Menu → Second screen → **Second screen HUD** moves the HUD to the bottom screen: HP and stamina,
 the four equipment slots, effect icons (tap one to see the equipped items behind it), souls and damage figures, drawn
 with the game's own art from your discs. Without a character it shows the game's logo; menus keep it, warps and
 loading screens dim it.
@@ -160,29 +160,31 @@ comes once the game has been played through on more devices.
    (a minute or two; let it finish, as closing the app during it leaves the DLC half installed until the next start
    redoes it); later starts are quick. The game asks for its "offline" confirmations at boot; that is normal.
 
-Snapdragon (Adreno) devices use the Turnip driver the app ships (on Adreno 8xx it renders straight to memory, as its
-author recommends). Other GPUs (Mali, Xclipse, PowerVR) use the device's own Vulkan driver, or PanVK for Mali (GPU
-driver page): little tested, and the game may not start. The **CTRL** button (top centre) opens the settings in sections:
-Controls (touch controls and their layout, the CTRL button, controller buttons; Pause game is next to Exit at the top), Frame rate and performance (30 / 40 /
-60 fps, the performance overlay), Image (render resolution, Fill screen, anti-aliasing, depth of field), Second screen,
-Game (language, save backups and the sync folder, pause in the background, cheats) and Troubleshooting (GPU driver, logs, GPU compatibility options).
-Settings marked * apply at the next start (CTRL offers to restart). If the game crashes, turn on **Debug logging** in
-CTRL → Troubleshooting, reproduce it, then use **Report a problem on GitHub** (CTRL → Troubleshooting): it saves the
+Snapdragon (Adreno) devices use the Turnip driver the app ships. From 0.6.2 it renders straight to memory (sysmem) on
+every Adreno except the 642 / 642L, 735 and 740, which are confirmed fine in its tiled mode. Other GPUs (Mali, Xclipse, PowerVR) use the device's own Vulkan driver, or PanVK for Mali (GPU
+driver page): little tested, and the game may not start. The **MENU** button (top centre), or Back + Start held on a controller, opens the settings in tabs:
+Performance (30 / 40 / 60 fps, the performance overlay), Image (render resolution, Fill screen, anti-aliasing, depth
+of field), Controls (touch controls and their layout, the Menu button, controller buttons), Second screen, Game
+(language, sound buffer, save backups and the sync folder, pause in the background, cheats) and Advanced (GPU driver,
+logs, GPU compatibility options); Pause and Quit are at the top. With a controller: d-pad moves, A chooses, B goes back,
+Start applies, L1 / R1 switch tabs. Settings marked * apply at the next start (the Menu offers to restart). If the
+game crashes, turn on **Debug logging** in Menu → Advanced, reproduce it, then use **Report a problem** (Menu →
+Advanced): it saves the
 logs in your Download folder and opens an issue form with your phone, GPU and settings filled in; attach the logs file
-there. (**Save logs for a bug report** makes the same zip without opening GitHub.)
+there. (**Save logs** makes the same zip without opening GitHub.)
 
 You can also build the APK yourself (below).
 
 ## Help test
 
-The more devices it is played on, the sooner it gets to 1.0. The quickest way to report is **CTRL → Troubleshooting →
-Report a problem on GitHub**, which fills in your phone, GPU and settings and saves the logs to attach. Or open an
+The more devices it is played on, the sooner it gets to 1.0. The quickest way to report is **Menu → Advanced →
+Report a problem**, which fills in your phone, GPU and settings and saves the logs to attach. Or open an
 [issue](https://github.com/Lazaer-YZY/ds2-sotfs-recomp/issues) with:
 
 - your phone or handheld and its GPU (Adreno, Mali, ...), and the GPU driver (GPU driver page);
-- your CTRL settings: resolution, Fill screen, frame rate;
+- your Menu settings: resolution, Fill screen, frame rate;
 - how it runs: fps, where it stutters or crashes, anything that looks wrong (a screenshot helps);
-- if something goes wrong, the zip from CTRL → **Save logs for a bug report**.
+- if something goes wrong, the zip from Menu → Advanced → **Save logs**.
 
 Reports that it simply works are useful too.
 

@@ -73,6 +73,17 @@ public final class GpuDriverActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         PlayerLogs.installCrashHandler(this);
+        // An ARMv8.0 CPU cannot run the game library (#54): say so instead of crashing at the first native call.
+        String cpuProblem = CpuSupport.unsupportedReason();
+        if (cpuProblem != null) {
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("CPU not supported")
+                .setMessage(cpuProblem)
+                .setCancelable(false)
+                .setPositiveButton("Close", (dialog, which) -> finish())
+                .show();
+            return;
+        }
         // Make the game folders before the first start so they can be filled over USB.
         GameStorage.prepare(this);
         fromGame = getIntent().getBooleanExtra(EXTRA_FROM_GAME, false);

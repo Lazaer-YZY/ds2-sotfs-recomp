@@ -39,7 +39,7 @@ final class PlayerLogs {
     static final String FRAME_CAPTURE = "frame_capture";
     static final int JAVA_CRASHES_KEPT = 5;
     static final String README_TEXT =
-        "Dark Souls II (Android port) logs. For a bug report, use CTRL -> Save logs in the game (a zip\n"
+        "Dark Souls II (Android port) logs. For a bug report, use Menu -> Advanced -> Save logs in the game (a zip\n"
         + "you can attach from the phone), or copy ds2*.log and ds2_wd_last.txt from here over USB.\n"
         + "Open the app once after a crash so a PC sees the complete files.\n";
     private static final Pattern LOG_FILE = Pattern.compile(
@@ -216,7 +216,7 @@ final class PlayerLogs {
                 complete = false;
                 zip.putNextEntry(new ZipEntry("logs/" + FRAME_CAPTURE + "_left_out.txt"));
                 zip.write(("A frame capture of " + (capturedBytes >> 20) + " MB was left out to keep this zip under "
-                    + "GitHub's attachment limit; CTRL -> Save logs for a bug report includes it.\n")
+                    + "GitHub's attachment limit; Menu -> Save logs for a bug report includes it.\n")
                     .getBytes(StandardCharsets.UTF_8));
                 zip.closeEntry();
             }

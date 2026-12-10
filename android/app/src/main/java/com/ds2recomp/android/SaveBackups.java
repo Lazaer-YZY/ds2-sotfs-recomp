@@ -66,11 +66,11 @@ import java.util.regex.Pattern;
  * copy that was cut short (the app closed, or the game saved during the copy) is never offered for restore and is
  * removed by a later clean-up.
  *
- * Kept: the newest 10, and the newest of each of the 7 most recent days with backups (at most 17), within 64 MB in
- * all: the newest 3 whatever their size, then one per day, then the other recent ones (BUDGET_BYTES, KEEP_MIN; the
- * LR port's rule, the owner, 2026-11-24: "Ensure backup save folder doesnt grow disproportionally", "can take it to
- * ds2"). With the ~7 MB save that is 9: the newest 3 and 6 days back (17 used to take ~120 MB). Only folders
- * named like a backup are ever deleted.
+ * Kept (from 0.6.2; the owner, 2026-12-07: "last 5 + 1 from each 3 previous play days"): the newest 5, and the
+ * newest of each of the 3 play days before them, at most 8 (~56 MB with the ~7 MB save). 64 MB in all stays as a
+ * safety net (BUDGET_BYTES; the newest 3 whatever their size, KEEP_MIN). Before: the newest 10 and one for each of the
+ * last 7 days within 64 MB (the LR port's rule, 2026-11-24), which kept 9. Only folders named like a backup are ever
+ * deleted.
  *
  * Restoring: the backup is copied into save_restore_pending/ of the app folder, and the next start moves it into
  * user/ before the game runs (applyPendingRestore, first thing in RuntimeActivity.onCreate), never under a running
@@ -122,8 +122,9 @@ final class SaveBackups {
     static final long CHECK_MS = 60_000;
     static final long STILL_MS = 10_000;
     static final long MIN_INTERVAL_MS = 10 * 60_000;
-    static final int KEEP_NEWEST = 10;
-    static final int KEEP_DAYS = 7;
+    static final int KEEP_NEWEST = 5;
+    /** Play days before the newest KEEP_NEWEST that keep their newest backup. */
+    static final int KEEP_DAYS = 3;
     static final int KEEP_BEFORE_RESTORE = 3;
     /**
      * The backups' total size (the markers' bytes=) stays within this (see retained(List, List)). 17 copies of the
@@ -475,7 +476,7 @@ final class SaveBackups {
         Uri marker = create(resolver, backup, "text/plain", MARKER);
         String text = "Dark Souls II (Android port): save backup of "
             + DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT).format(new Date(when)) + ".\n"
-            + "Restore it in the game: CTRL, Save backups. This file marks the backup as complete.\n"
+            + "Restore it in the game: Menu, Game, Save backups. This file marks the backup as complete.\n"
             + "files=" + totals[0] + "\nbytes=" + totals[1] + "\n" + times;
         try (OutputStream output = resolver.openOutputStream(marker, "w")) {
             if (output == null) throw new IOException("cannot write " + MARKER);
@@ -553,44 +554,53 @@ final class SaveBackups {
     }
 
     /**
-     * The complete backups to keep, from their names newest first: the newest KEEP_NEWEST, and the newest of each of
-     * the KEEP_DAYS most recent days that have backups (a spread back in time for a player who plays now and then).
+     * The order in which backups are kept, as indexes into {@code newestFirst}: the newest KEEP_NEWEST, then the newest
+     * of each of the KEEP_DAYS play days before them (days that have backups and none among those already kept), newest
+     * day first: at most 8, a spread back in time for a player who plays now and then (the owner, 2026-12-07: "last 5
+     * + 1 from each 3 previous play days. otherwise size will keep growing").
      */
+    static List<Integer> keepOrder(List<String> newestFirst) {
+        int count = newestFirst.size();
+        List<Integer> order = new ArrayList<>();
+        Set<String> days = new HashSet<>();
+        for (int i = 0; i < Math.min(KEEP_NEWEST, count); ++i) {
+            order.add(i);
+            days.add(dayOf(newestFirst.get(i)));
+        }
+        int earlierDays = 0;
+        for (int i = KEEP_NEWEST; i < count && earlierDays < KEEP_DAYS; ++i) {
+            if (days.add(dayOf(newestFirst.get(i)))) {
+                order.add(i);
+                ++earlierDays;
+            }
+        }
+        return order;
+    }
+
+    /** The yyyy-MM-dd of a backup's name. */
+    static String dayOf(String name) {
+        return name.substring(PREFIX.length(), PREFIX.length() + 10);
+    }
+
+    /** The complete backups to keep (keepOrder), from their names newest first. */
     static Set<String> retained(List<String> newestFirst) {
         Set<String> keep = new HashSet<>();
-        Set<String> days = new HashSet<>();
-        for (int i = 0; i < newestFirst.size(); ++i) {
-            String name = newestFirst.get(i);
-            if (i < KEEP_NEWEST) keep.add(name);
-            String day = name.substring(PREFIX.length(), PREFIX.length() + 10);
-            if (days.size() < KEEP_DAYS && days.add(day)) keep.add(name);
-        }
+        for (int i : keepOrder(newestFirst)) keep.add(newestFirst.get(i));
         return keep;
     }
 
     /**
-     * retained(), within BUDGET_BYTES. The retained backups are taken in this order while their total stays within
-     * the budget: the newest KEEP_MIN (kept whatever their size), then the newest of each day (newest day first),
-     * then the rest of the newest KEEP_NEWEST. So a tight budget gives up minutes-apart copies before the days back
-     * in time (DS2's 7 MB backups: 9 fit, the newest 3 and 6 days). A size below 0 is unknown (a marker without
-     * bytes=) and counts as the largest known size. Sizes follow {@code newestFirst}.
+     * retained(), within BUDGET_BYTES as a safety net: the backups are taken in keepOrder while their total stays
+     * within the budget, the newest KEEP_MIN whatever their size (DS2's ~7 MB backups: all 8 fit, ~56 MB). A size
+     * below 0 is unknown (a marker without bytes=) and counts as the largest known size. Sizes follow
+     * {@code newestFirst}.
      */
     static Set<String> retained(List<String> newestFirst, List<Long> sizes) {
-        int count = newestFirst.size();
-        List<Integer> order = new ArrayList<>();
-        for (int i = 0; i < Math.min(KEEP_MIN, count); ++i) order.add(i);
-        Set<String> days = new HashSet<>();
-        for (int i = 0; i < count; ++i) {
-            String name = newestFirst.get(i);
-            String day = name.substring(PREFIX.length(), PREFIX.length() + 10);
-            if (days.size() < KEEP_DAYS && days.add(day) && !order.contains(i)) order.add(i);
-        }
-        for (int i = 0; i < Math.min(KEEP_NEWEST, count); ++i) if (!order.contains(i)) order.add(i);
         long largest = 0;
         for (long size : sizes) largest = Math.max(largest, size);
         Set<String> keep = new HashSet<>();
         long total = 0;
-        for (int i : order) {
+        for (int i : keepOrder(newestFirst)) {
             long size = sizes.get(i) >= 0 ? sizes.get(i) : largest;
             // The rest come later in the order: once one does not fit, none of them is kept.
             if (keep.size() >= KEEP_MIN && total + size > BUDGET_BYTES) break;

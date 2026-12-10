@@ -78,8 +78,7 @@ final class TouchControlsView extends View {
     private final SparseArray<Pointer> pointers = new SparseArray<>();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private TouchControlLayout layout, draft;
-    private CheckBox settingsToggle;
-    private TextView controllerHint;
+    private MenuRows.Toggle settingsToggle;
     private boolean settingsChoiceEdited, syncingSettingsToggle;
     private boolean editing, customLayout, hostResumed, deviceListenerRegistered;
     private int settingsPointer = -1, dragPointer = -1, toolbarPointer = -1;
@@ -153,8 +152,6 @@ final class TouchControlsView extends View {
             settingsToggle.setChecked(visibility.visible());
             syncingSettingsToggle = false;
         }
-        if (controllerHint != null)
-            controllerHint.setVisibility(visibility.controllerPresent() ? VISIBLE : GONE);
         invalidate();
     }
 
@@ -554,313 +551,62 @@ final class TouchControlsView extends View {
         setControlsEnabled(show);
     }
 
-    /**
-     * A labelled radio group of two or three choices added to {@code content}; returns the
-     * first button (its group holds the others, see {@link #radioChoice}).
-     */
-    private RadioButton radio(LinearLayout content, String label, String a, String b, String c,
-                              int checked) {
-        return radio(content, label, checked, c != null ? new String[] { a, b, c } : new String[] { a, b });
-    }
-
-    /** The same with any number of choices. */
-    private RadioButton radio(LinearLayout content, String label, int checked, String... texts) {
-        if (label != null) header(content, label);
-        RadioGroup group = new RadioGroup(content.getContext());
-        RadioButton first = null;
-        for (int i = 0; i < texts.length; ++i) {
-            RadioButton button = new RadioButton(content.getContext());
-            button.setId(View.generateViewId());
-            button.setText(texts[i]);
-            group.addView(button);
-            if (i == checked) button.setChecked(true);
-            if (first == null) first = button;
-        }
-        content.addView(group);
-        return first;
-    }
-
-    /** A bold label over a group of choices inside a section of the settings dialog. */
-    private void header(LinearLayout content, String text) {
-        TextView view = new TextView(content.getContext());
-        view.setText(text);
-        view.setTypeface(Typeface.DEFAULT_BOLD);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        float density = getResources().getDisplayMetrics().density;
-        view.setPadding(0, Math.round(10f * density), 0, Math.round(2f * density));
-        content.addView(view);
-    }
+    /** " Applies at the next start." after the help of a setting read when the game starts. */
+    private static final String NEXT_START = " Applies at the next start.";
 
     /**
-     * A collapsible section of the settings dialog: a header row (closed: a right triangle, open: a down one) and the
-     * body its options go into, closed at first. Opening one closes the others and scrolls its header to the top.
+     * The menu (MenuDialog, the layout of the Dark Souls III port's; the owner, 2026-12-09: "improve the menu to look like
+     * ds3 ... cleaner and can be used with controller ... renamed menu vs ctrl"): tabs Performance, Image, Controls,
+     * Second screen (dual-screen devices), Game, Advanced, each of one-line rows; the settings and what Apply does with
+     * them are as before.
      */
-    private LinearLayout section(LinearLayout content, ScrollView scroll, java.util.List<TextView> headers,
-                                 java.util.List<LinearLayout> bodies, String title) {
-        Context context = content.getContext();
-        float density = getResources().getDisplayMetrics().density;
-        View divider = new View(context);
-        divider.setBackgroundColor(Color.argb(60, 128, 128, 128));
-        content.addView(divider, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                                                               Math.max(1, Math.round(density))));
-        TextView header = new TextView(context);
-        header.setTypeface(Typeface.DEFAULT_BOLD);
-        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        header.setPadding(0, Math.round(14f * density), 0, Math.round(14f * density));
-        TypedValue ripple = new TypedValue();
-        if (context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
-            header.setBackgroundResource(ripple.resourceId);
-        }
-        header.setTag(title);
-        header.setText("▸  " + title);
-        LinearLayout body = new LinearLayout(context);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(Math.round(8f * density), 0, 0, Math.round(10f * density));
-        body.setVisibility(GONE);
-        content.addView(header);
-        content.addView(body);
-        headers.add(header);
-        bodies.add(body);
-        header.setOnClickListener(v -> {
-            boolean open = body.getVisibility() != VISIBLE;
-            for (int i = 0; i < bodies.size(); ++i) {
-                bodies.get(i).setVisibility(GONE);
-                headers.get(i).setText("▸  " + headers.get(i).getTag());
-            }
-            if (!open) return;
-            body.setVisibility(VISIBLE);
-            header.setText("▾  " + title);
-            // Once the closed sections above have shrunk: the opened header at the top of the dialog.
-            header.getViewTreeObserver().addOnGlobalLayoutListener(
-                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
-                    @Override public void onGlobalLayout() {
-                        header.getViewTreeObserver().removeOnGlobalLayoutListener(this);
-                        scroll.smoothScrollTo(0, header.getTop());
-                    }
-                });
-        });
-        return body;
-    }
-
-    /** A dropdown of {@code texts} added to {@code content}, {@code selected} chosen. */
-    private Spinner spinner(LinearLayout content, int selected, String... texts) {
-        Spinner spinner = new Spinner(content.getContext());
-        ArrayAdapter<String> adapter =
-            new ArrayAdapter<>(content.getContext(), android.R.layout.simple_spinner_item, texts);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);
-        spinner.setSelection(Math.max(0, Math.min(selected, texts.length - 1)));
-        content.addView(spinner);
-        return spinner;
-    }
-
-    /** A part of a section that opens and closes on its own (closed at first); returns its body. */
-    private LinearLayout subsection(LinearLayout content, String title) {
-        Context context = content.getContext();
-        float density = getResources().getDisplayMetrics().density;
-        TextView header = new TextView(context);
-        header.setTypeface(Typeface.DEFAULT_BOLD);
-        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        header.setPadding(0, Math.round(12f * density), 0, Math.round(12f * density));
-        TypedValue ripple = new TypedValue();
-        if (context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
-            header.setBackgroundResource(ripple.resourceId);
-        }
-        header.setText("▸  " + title);
-        LinearLayout body = new LinearLayout(context);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(Math.round(8f * density), 0, 0, 0);
-        body.setVisibility(GONE);
-        content.addView(header);
-        content.addView(body);
-        header.setOnClickListener(v -> {
-            boolean open = body.getVisibility() != VISIBLE;
-            body.setVisibility(open ? VISIBLE : GONE);
-            header.setText((open ? "▾  " : "▸  ") + title);
-        });
-        return body;
-    }
-
-    /** A short grey line under an option, indented to the option's text. */
-    private TextView hint(LinearLayout content, String text) {
-        TextView view = new TextView(content.getContext());
-        view.setText(text);
-        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        view.setAlpha(0.7f);
-        float density = getResources().getDisplayMetrics().density;
-        view.setPadding(Math.round(32f * density), 0, 0, Math.round(4f * density));
-        content.addView(view);
-        return view;
-    }
-
-    /** A checkbox's state; false for one the dialog does not show in this build. */
-    private static boolean checked(CheckBox box) {
-        return box != null && box.isChecked();
-    }
-
-    /** A checkbox with an optional grey explanation under it. */
-    private CheckBox option(LinearLayout content, String label, String help, boolean checked) {
-        CheckBox box = new CheckBox(content.getContext());
-        box.setText(label);
-        box.setChecked(checked);
-        content.addView(box);
-        if (help != null) hint(content, help);
-        return box;
-    }
-
-    /** Index of the checked button in the group of {@code first}, 0 if none. */
-    private static int radioChoice(RadioButton first) {
-        RadioGroup group = (RadioGroup) first.getParent();
-        for (int i = 0; i < group.getChildCount(); ++i) {
-            if (((RadioButton) group.getChildAt(i)).isChecked()) return i;
-        }
-        return 0;
-    }
-
     private void showSettings() {
         clearTouches();
         Context strings = activity;
-        LinearLayout content = new LinearLayout(activity);
-        content.setOrientation(LinearLayout.VERTICAL);
-        int padding = Math.round(20f * getResources().getDisplayMetrics().density);
-        content.setPadding(padding, 0, padding, 0);
-        // Collapsible sections (the owner, 2026-11-23: "sections that start collapsed and can be expanded (but
-        // expanding one collapses the others)"): all closed when the dialog opens, one open at a time.
-        ScrollView scroll = new ScrollView(activity);
-        java.util.List<TextView> sectionHeaders = new java.util.ArrayList<>();
-        java.util.List<LinearLayout> sectionBodies = new java.util.ArrayList<>();
-        TextView nextStart = hint(content, strings.getString(R.string.touch_next_start_note));
-        nextStart.setPadding(0, Math.round(4f * getResources().getDisplayMetrics().density), 0,
-                             Math.round(8f * getResources().getDisplayMetrics().density));
-        // Six sections (the owner, 2026-11-23: "Do all"): Controls, Frame rate and performance, Image, Second screen,
-        // Game, Troubleshooting (with a closed Advanced part for the CPU and GPU compatibility switches).
-        LinearLayout touchSec = section(content, scroll, sectionHeaders, sectionBodies,
-            strings.getString(R.string.touch_section_controls));
-        LinearLayout rateSec = section(content, scroll, sectionHeaders, sectionBodies,
-            strings.getString(R.string.touch_section_performance));
-        LinearLayout imageSec = section(content, scroll, sectionHeaders, sectionBodies,
-            strings.getString(R.string.touch_section_image));
-        LinearLayout screenSec = !CompanionScreen.available(activity) ? null : section(content, scroll,
-            sectionHeaders, sectionBodies, strings.getString(R.string.touch_section_second_screen));
-        LinearLayout gameSec = section(content, scroll, sectionHeaders, sectionBodies,
-            strings.getString(R.string.touch_section_game));
-        LinearLayout toolsSec = section(content, scroll, sectionHeaders, sectionBodies,
-            strings.getString(R.string.touch_section_troubleshooting));
         SharedPreferences render = RuntimeActivity.renderPrefs(activity);
+        MenuDialog menu = new MenuDialog(activity, PadRemap.confirmSwapped(render));
 
-        // --- Controls: the on-screen controls, the CTRL button, a physical controller's buttons.
-        header(touchSec, strings.getString(R.string.touch_group_on_screen));
-        CheckBox toggle = new CheckBox(activity);
-        toggle.setText(strings.getString(R.string.touch_show_controls));
-        // The old "Hide all touch controls" also hid the gamepad: shown unticked so Apply keeps it hidden.
-        toggle.setChecked(visibility.visible() && !ctrl.hideAll());
-        settingsChoiceEdited = false;
-        toggle.setOnCheckedChangeListener((button, checked) -> {
-            if (!syncingSettingsToggle) settingsChoiceEdited = true;
-        });
-        touchSec.addView(toggle);
-        TextView hint = hint(touchSec, strings.getString(R.string.touch_controller_hint));
-        hint.setVisibility(visibility.controllerPresent() ? VISIBLE : GONE);
-        settingsToggle = toggle;
-        controllerHint = hint;
-        // The on-screen layout editor, here rather than as a dialog button so it is clear it moves the touch controls
-        // (the owner, 2026-11-23).
-        Button editLayoutButton = new Button(activity);
-        editLayoutButton.setText(strings.getString(R.string.touch_edit_layout));
-        editLayoutButton.setAllCaps(false);
-        touchSec.addView(editLayoutButton);
-        TextView sizeLabel = new TextView(activity);
-        SeekBar size = new SeekBar(activity);
-        size.setMax(80);
-        size.setProgress(Math.round(layout.size * 100f) - 60);
-        sizeLabel.setText(strings.getString(R.string.touch_control_size, size.getProgress() + 60));
-        size.setOnSeekBarChangeListener(seekListener(value ->
-            sizeLabel.setText(strings.getString(R.string.touch_control_size, value + 60))));
-        touchSec.addView(sizeLabel);
-        touchSec.addView(size);
-        TextView opacityLabel = new TextView(activity);
-        SeekBar opacity = new SeekBar(activity);
-        opacity.setMax(75);
-        opacity.setProgress(Math.round(layout.opacity * 100f) - 25);
-        opacityLabel.setText(strings.getString(R.string.touch_opacity, opacity.getProgress() + 25));
-        opacity.setOnSeekBarChangeListener(seekListener(value ->
-            opacityLabel.setText(strings.getString(R.string.touch_opacity, value + 25))));
-        touchSec.addView(opacityLabel);
-        touchSec.addView(opacity);
-        // Drag to look (off by default; the right stick stays): applied at once.
-        CheckBox lookDragBox = option(touchSec, strings.getString(R.string.touch_look_drag),
-            strings.getString(R.string.touch_look_drag_help), lookDrag);
-        TextView lookSpeedLabel = new TextView(activity);
-        SeekBar lookSpeedBar = new SeekBar(activity);
-        lookSpeedBar.setMax(275);
-        lookSpeedBar.setProgress(Math.round(lookSpeed * 100f) - 25);
-        lookSpeedLabel.setText(strings.getString(R.string.touch_look_speed, lookSpeedBar.getProgress() + 25));
-        lookSpeedBar.setOnSeekBarChangeListener(seekListener(value ->
-            lookSpeedLabel.setText(strings.getString(R.string.touch_look_speed, value + 25))));
-        touchSec.addView(lookSpeedLabel);
-        touchSec.addView(lookSpeedBar);
-        // The CTRL button, one choice (TouchCtrlHandle): always shown, auto-hidden to a tab (the default), or removed
-        // 30 s after the start with Android Back opening Settings (RuntimeActivity). The old "Hide all touch
-        // controls" shows as removed.
-        RadioButton ctrlChoice = radio(touchSec, strings.getString(R.string.touch_ctrl_button),
-            ctrl.hideAfterStart() || ctrl.hideAll() ? 2 : ctrl.enabled() ? 1 : 0,
-            strings.getString(R.string.touch_ctrl_always), strings.getString(R.string.touch_ctrl_tab),
-            strings.getString(R.string.touch_ctrl_removed));
-        header(touchSec, strings.getString(R.string.touch_section_pad));
-        // Physical controller buttons (issue #9): PadRemap's page, applied at once.
-        Button padButton = new Button(activity);
-        padButton.setText(strings.getString(R.string.touch_pad_remap));
-        padButton.setAllCaps(false);
-        touchSec.addView(padButton);
-        Runnable applyLook = () -> {
-            lookDrag = lookDragBox.isChecked();
-            lookSpeed = (lookSpeedBar.getProgress() + 25) / 100f;
-            preferences.edit().putBoolean("look_drag", lookDrag).putFloat("look_speed", lookSpeed).apply();
-        };
-
-        // --- Frame rate and performance: first what this GPU starts with (DeviceProfile; the owner, 2026-11-25: "set
-        // default for first launch tailored to what cpu/gpu player has"), with a button that selects it again; then
-        // 30 / 40 / 60 / 60 on the 120 Hz panel in one list (RuntimeActivity.applyFrameRate), then the overlay.
+        // --- Performance: this GPU's recommended start (DeviceProfile), the frame rate, the overlay, the CPU.
+        menu.page("Performance");
         DeviceProfile.Profile gpuProfile = DeviceProfile.current();
-        hint(rateSec, strings.getString(R.string.touch_recommended, gpuProfile.gpu, gpuProfile.renderHeight,
-            gpuProfile.fps)).setPadding(0, 0, 0, Math.round(2f * getResources().getDisplayMetrics().density));
-        Button recommendedButton = new Button(activity);
-        recommendedButton.setText(strings.getString(R.string.touch_use_recommended));
-        recommendedButton.setAllCaps(false);
-        rateSec.addView(recommendedButton);
         String fps = render.getString("fps", RuntimeActivity.DEFAULT_FPS);
-        RadioButton fpsChoice = radio(rateSec, strings.getString(R.string.touch_frame_rate),
+        MenuRows.Choice fpsChoice = menu.choice("Frame rate",
             "30".equals(fps) ? 0 : "40".equals(fps) ? 1 : render.getBoolean("panel120", false) ? 3 : 2,
-            strings.getString(R.string.touch_fps_30), strings.getString(R.string.touch_fps_40),
-            strings.getString(R.string.touch_fps_60), strings.getString(R.string.touch_fps_60_smooth));
-        hint(rateSec, strings.getString(R.string.touch_fps_60_smooth_help));
-        // Performance overlay (fps, 1% low, frame time graph of the game's own frames): applied at once, with a
-        // warning (the owner, 2026-11-21): it is an Android view over the game, which some phones' display hardware
-        // hands to the GPU (issue #2: lost GPU device on an Adreno 825). DECISIONS.md, 2026-11-21 morning.
-        CheckBox perfOverlay = option(rateSec, strings.getString(R.string.touch_perf_overlay), null,
-            render.getBoolean("overlay", false));
-        TextView overlayWarning = hint(rateSec, strings.getString(R.string.touch_perf_overlay_help));
-        overlayWarning.setTextColor(Color.rgb(255, 196, 80));
-        overlayWarning.setAlpha(1f);
+            "30 is the coolest, as on the Xbox 360. 40 and 60 smooth use the 120 Hz screen mode (from the next start): "
+                + "a late frame shows after 25 ms instead of 33.",
+            "30 fps", "40 fps", "60 fps", "60 fps smooth");
+        // The recommended button: this GPU's resolution and frame rate selected here; Apply keeps them (its row is set
+        // up once the resolution row exists, below).
+        MenuRows.Action[] recommended = new MenuRows.Action[1];
+        Runnable[] useRecommended = new Runnable[1];
+        recommended[0] = menu.action("Recommended", gpuProfile.renderHeight + "p · " + gpuProfile.fps + " fps",
+            strings.getString(R.string.touch_recommended, gpuProfile.gpu, gpuProfile.renderHeight, gpuProfile.fps)
+                + " Selects them; Apply keeps them.", () -> useRecommended[0].run());
+        // Performance overlay (fps, 1% low, frame times): applied at once; an Android view over the game, which some
+        // phones' display hardware hands to the GPU (issue #2).
+        MenuRows.Toggle perfOverlay = menu.toggle("Performance overlay", render.getBoolean("overlay", false),
+            strings.getString(R.string.touch_perf_overlay_help));
+        // Prime core (on by default since 2026-11-20) and sustained performance mode (issue #34): at once.
+        MenuRows.Toggle primeCore = menu.toggle("Fastest CPU core", render.getBoolean("prime", RuntimeActivity.DEFAULT_PRIME),
+            strings.getString(R.string.touch_prime_core_help));
+        boolean sustainedSupported = RuntimeActivity.sustainedSupported(activity);
+        MenuRows.Toggle sustained = menu.toggle("Sustained performance",
+            sustainedSupported && render.getBoolean(RuntimeActivity.SUSTAINED, false),
+            strings.getString(sustainedSupported ? R.string.touch_sustained_help : R.string.touch_sustained_unsupported));
+        sustained.setEnabled(sustainedSupported);
 
         // --- Image (from the next start, RuntimeActivity.addDisplayArguments; anti-aliasing and depth of field at once).
+        menu.page("Image");
         String renderHeight = render.getString("render_height", RuntimeActivity.DEFAULT_RENDER_HEIGHT);
-        header(imageSec, strings.getString(R.string.touch_resolution));
-        Spinner resolutionChoice = spinner(imageSec,
+        MenuRows.Choice resolutionChoice = menu.choice("Resolution",
             Math.max(0, java.util.Arrays.asList(RuntimeActivity.RENDER_HEIGHTS).indexOf(renderHeight)),
-            strings.getString(R.string.touch_resolution_360), strings.getString(R.string.touch_resolution_432),
-            strings.getString(R.string.touch_resolution_540), strings.getString(R.string.touch_resolution_720),
-            strings.getString(R.string.touch_resolution_900), strings.getString(R.string.touch_resolution_1080),
-            strings.getString(R.string.touch_resolution_1440));
-        // Fill screen (RuntimeActivity.wideWidth), off by default (the owner, 2026-11-21), under the resolution it
-        // depends on: greyed out and unticked where RuntimeActivity.wideSupported says no (the owner, 2026-11-21:
-        // "if someone select unsupported resolution it should untick/grey automatically"), and on 16:9 displays.
-        CheckBox wide = option(imageSec, strings.getString(R.string.touch_wide),
-            strings.getString(R.string.touch_wide_help), render.getBoolean("wide", false));
+            "720p is the Xbox 360's. Lower is faster and softer, higher sharper and heavier." + NEXT_START,
+            "360p", "432p", "540p", "720p", "900p", "1080p", "1440p");
+        // Fill screen (RuntimeActivity.wideWidth), greyed and off where RuntimeActivity.wideSupported says no and on
+        // 16:9 displays.
         final boolean wideDisplay = RuntimeActivity.fillableAspect(activity.displayAspect());
-        if (!wideDisplay) {
-            wide.setText(strings.getString(R.string.touch_wide) + " " + strings.getString(R.string.touch_wide_na));
-        }
+        MenuRows.Toggle wide = menu.toggle("Fill screen", render.getBoolean("wide", false),
+            (wideDisplay ? "" : "This screen is 16:9. ") + strings.getString(R.string.touch_wide_help) + NEXT_START);
         Runnable syncWide = () -> {
             boolean supported = wideDisplay && RuntimeActivity.wideSupported(
                 RuntimeActivity.RENDER_HEIGHTS[resolutionChoice.getSelectedItemPosition()]);
@@ -874,369 +620,288 @@ final class TouchControlsView extends View {
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
         });
         syncWide.run();
-        // The recommended button: this GPU's resolution and frame rate selected here; Apply keeps them.
-        recommendedButton.setOnClickListener(v -> {
-            int rateIndex = "30".equals(gpuProfile.fps) ? 0 : "40".equals(gpuProfile.fps) ? 1 : 2;
-            ((RadioButton) ((RadioGroup) fpsChoice.getParent()).getChildAt(rateIndex)).setChecked(true);
+        useRecommended[0] = () -> {
+            fpsChoice.setSelection("30".equals(gpuProfile.fps) ? 0 : "40".equals(gpuProfile.fps) ? 1 : 2);
             resolutionChoice.setSelection(Math.max(0,
                 java.util.Arrays.asList(RuntimeActivity.RENDER_HEIGHTS).indexOf(gpuProfile.renderHeight)));
             android.widget.Toast.makeText(activity, strings.getString(R.string.touch_recommended_set),
                 android.widget.Toast.LENGTH_SHORT).show();
-        });
-        CheckBox fsr = option(imageSec, strings.getString(R.string.touch_fsr),
-            strings.getString(R.string.touch_fsr_help), render.getBoolean("fsr", false));
-        // Anisotropic filtering (RuntimeActivity.addDisplayArguments), on by default.
-        CheckBox aniso = option(imageSec, strings.getString(R.string.touch_aniso),
-            strings.getString(R.string.touch_aniso_help), render.getBoolean("aniso", true));
-        // Anti-aliasing (RuntimeActivity.aaMode): FXAA on the 3D scene before the game's 2D layer (vulkan_scene_fxaa),
-        // applied at once; the HUD's and menus' text stays sharp. Hidden while RuntimeActivity.SHOW_AA is false.
+        };
+        MenuRows.Toggle fsr = menu.toggle("FSR 1 upscaling", render.getBoolean("fsr", false),
+            "Sharper upscaling (AMD FSR 1). " + strings.getString(R.string.touch_fsr_help) + NEXT_START);
+        MenuRows.Toggle aniso = menu.toggle("Anisotropic filtering", render.getBoolean("aniso", true),
+            "Sharp textures at an angle (4x). " + strings.getString(R.string.touch_aniso_help) + NEXT_START);
+        // Anti-aliasing (RuntimeActivity.aaMode): FXAA on the 3D scene before the game's 2D layer, applied at once.
         final String[] aaModes = { "off", "fxaa", "fxaa_extreme" };
-        Spinner aaChoice = null;
+        MenuRows.Choice aaChoice = null;
         if (RuntimeActivity.SHOW_AA) {
-            header(imageSec, strings.getString(R.string.touch_aa));
             String aa = render.getString("aa", "off");
-            aaChoice = spinner(imageSec, "fxaa".equals(aa) ? 1 : "fxaa_extreme".equals(aa) ? 2 : 0,
-                strings.getString(R.string.touch_aa_off), strings.getString(R.string.touch_aa_fxaa),
-                strings.getString(R.string.touch_aa_fxaa_strong));
+            aaChoice = menu.choice("Anti-aliasing", "fxaa".equals(aa) ? 1 : "fxaa_extreme".equals(aa) ? 2 : 0,
+                "FXAA on the 3D scene; the text stays sharp. Not at 1440p.", "Off", "FXAA", "FXAA strong");
         }
-        final Spinner aaSpinner = aaChoice;
+        final MenuRows.Choice aaSpinner = aaChoice;
         // The game's depth of field (off by default: it blurs the character on this renderer and costs frames).
-        CheckBox depthOfField = option(imageSec, strings.getString(R.string.touch_depth_of_field),
-            strings.getString(R.string.touch_depth_of_field_help), render.getBoolean("dof", false));
+        MenuRows.Toggle depthOfField = menu.toggle("Depth of field", render.getBoolean("dof", false),
+            strings.getString(R.string.touch_depth_of_field_help));
+
+        // --- Controls: the touch controls, the Menu button, a physical controller's buttons.
+        menu.page("Controls");
+        // The old "Hide all touch controls" also hid the gamepad: shown off so Apply keeps it hidden.
+        MenuRows.Toggle toggle = menu.toggle("Touch controls", visibility.visible() && !ctrl.hideAll(),
+            "With a controller connected they hide on their own; On shows both.");
+        settingsChoiceEdited = false;
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            if (!syncingSettingsToggle) settingsChoiceEdited = true;
+        });
+        settingsToggle = toggle;
+        MenuRows.Slider size = menu.slider("Size", 80, Math.round(layout.size * 100f) - 60, p -> (p + 60) + "%",
+            "Of the touch controls and the Menu button.");
+        MenuRows.Slider opacity = menu.slider("Opacity", 75, Math.round(layout.opacity * 100f) - 25, p -> (p + 25) + "%",
+            "Of the touch controls and the Menu button.");
+        // The Menu button (TouchCtrlHandle): always shown, slides into a tab (the default), or removed 30 s after the
+        // start with Android Back (or Back + Start on a controller) opening the menu.
+        MenuRows.Choice ctrlChoice = menu.choice("Menu button",
+            ctrl.hideAfterStart() || ctrl.hideAll() ? 2 : ctrl.enabled() ? 1 : 0,
+            "Tab: slides into a small tab when not in use. Removed: gone 30 s after the start; then Back, or Back + Start "
+                + "held on a controller, opens this menu.",
+            "Always", "Tab", "Removed");
+        // Drag to look (off by default; the right stick stays): applied at once.
+        MenuRows.Toggle lookDragBox = menu.toggle("Drag to look", lookDrag, strings.getString(R.string.touch_look_drag_help));
+        MenuRows.Slider lookSpeedBar = menu.slider("Drag speed", 275, Math.round(lookSpeed * 100f) - 25,
+            p -> (p + 25) + "%", "How far the camera turns for a drag.");
+        Runnable applyLook = () -> {
+            lookDrag = lookDragBox.isChecked();
+            lookSpeed = (lookSpeedBar.getProgress() + 25) / 100f;
+            preferences.edit().putBoolean("look_drag", lookDrag).putFloat("look_speed", lookSpeed).apply();
+        };
+        Runnable applyTouch = () -> applySettings(toggle.isChecked(), size.getProgress() + 60, opacity.getProgress() + 25,
+            ctrlChoice.getSelectedItemPosition() != 0, false, ctrlChoice.getSelectedItemPosition() == 2);
+        // The layout editor: the touch settings applied (so the editor shows them), then the editor.
+        menu.action("Edit touch layout", null, "Move, resize or hide each touch control.", () -> {
+            applyLook.run();
+            applyTouch.run();
+            enterEditor();
+            menu.dismiss();
+        });
+        // Physical controller buttons (issue #9): PadRemap's page, applied at once.
+        menu.action("Controller buttons", null, "Which game button each controller button presses (A/B swap and more).",
+            () -> { menu.dismiss(); PadRemap.show(activity); });
 
         // --- Second screen (dual-screen devices only, CompanionScreen): the game's HUD on the bottom screen, at once.
-        CheckBox companionBox = null, companionHideBox = null;
-        if (screenSec != null) {
-            companionBox = option(screenSec, strings.getString(R.string.touch_companion),
-                strings.getString(R.string.touch_companion_help), CompanionScreen.enabled(render));
-            companionHideBox = option(screenSec, strings.getString(R.string.touch_companion_hide),
-                strings.getString(R.string.touch_companion_hide_help), CompanionScreen.hideOnMain(render));
-            final CheckBox hideBox = companionHideBox;
+        MenuRows.Toggle companionBox = null, companionHideBox = null;
+        if (CompanionScreen.available(activity)) {
+            menu.page("Second screen");
+            companionBox = menu.toggle("Second screen HUD", CompanionScreen.enabled(render),
+                strings.getString(R.string.touch_companion_help));
+            companionHideBox = menu.toggle("Hide HUD on main screen", CompanionScreen.hideOnMain(render),
+                strings.getString(R.string.touch_companion_hide_help));
+            final MenuRows.Toggle hideBox = companionHideBox;
             companionBox.setOnCheckedChangeListener((b, checked) -> hideBox.setEnabled(checked));
             companionHideBox.setEnabled(companionBox.isChecked());
         }
-        final CheckBox companion = companionBox, companionHide = companionHideBox;
+        final MenuRows.Toggle companion = companionBox, companionHide = companionHideBox;
 
-        // --- Game: language (from the next start, RuntimeActivity.addLanguageArguments: the device's language or one
-        // of the game's, each written in its own words), the game folder, save backups, cheats.
-        header(gameSec, strings.getString(R.string.touch_section_language));
+        // --- Game: language (from the next start), the game folder, save backups, pause, sound, cheats.
+        menu.page("Game");
         String[] languageNames = RuntimeActivity.LANGUAGE_NAMES.clone();
         languageNames[0] = strings.getString(R.string.touch_language_device,
             RuntimeActivity.languageName(RuntimeActivity.deviceLanguageId()));
-        Spinner language = spinner(gameSec, Math.max(0, java.util.Arrays.asList(RuntimeActivity.LANGUAGE_IDS)
-            .indexOf(render.getString("language", RuntimeActivity.DEFAULT_LANGUAGE))), languageNames);
-        Button folderButton = new Button(activity);
-        folderButton.setText(strings.getString(R.string.touch_game_folder));
-        folderButton.setAllCaps(false);
-        gameSec.addView(folderButton);
+        MenuRows.Choice language = menu.choice("Language", Math.max(0, java.util.Arrays.asList(RuntimeActivity.LANGUAGE_IDS)
+            .indexOf(render.getString("language", RuntimeActivity.DEFAULT_LANGUAGE))),
+            "The game's text and voices." + NEXT_START, languageNames);
+        MenuRows.Toggle pauseInBackground = menu.toggle("Pause in background",
+            render.getBoolean(RuntimeActivity.PAUSE_IN_BACKGROUND, true), strings.getString(R.string.touch_pause_background_help));
+        // Larger sound buffer (#53, RuntimeActivity.addDisplayArguments): more sound queued ahead, for phones that crackle.
+        MenuRows.Toggle audioBuffer = menu.toggle("Larger sound buffer", render.getBoolean(RuntimeActivity.AUDIO_BUFFER, false),
+            "If the sound crackles. " + strings.getString(R.string.touch_audio_buffer_help) + NEXT_START);
+        menu.action("Game folder", null, "Where the game's files are; import an ISO.",
+            () -> { menu.dismiss(); activity.openGameFolderPage(); });
         // Copies of the save in a folder the player picks, outside the app (SaveBackups; off until a folder is chosen).
-        Button backupsButton = new Button(activity);
-        backupsButton.setText(strings.getString(R.string.touch_save_backups));
-        backupsButton.setAllCaps(false);
-        gameSec.addView(backupsButton);
-        CheckBox pauseInBackground = option(gameSec, strings.getString(R.string.touch_pause_background),
-            strings.getString(R.string.touch_pause_background_help),
-            render.getBoolean(RuntimeActivity.PAUSE_IN_BACKGROUND, true));
+        menu.action("Save backups", null, "Copies of your save in a folder you pick; restore one; sync between devices.",
+            () -> { menu.dismiss(); activity.openSaveBackupsPage(); });
         // Cheats (the owner, 2026-11-21; ds2_cheats.cpp): applied at once, remembered for the next start.
-        header(gameSec, strings.getString(R.string.touch_section_cheats));
-        CheckBox cheatHp = option(gameSec, strings.getString(R.string.touch_cheat_hp), null,
-            render.getBoolean("cheat_hp", false));
-        CheckBox cheatStamina = option(gameSec, strings.getString(R.string.touch_cheat_stamina), null,
-            render.getBoolean("cheat_stamina", false));
-        CheckBox cheatWear = option(gameSec, strings.getString(R.string.touch_cheat_wear), null,
-            render.getBoolean("cheat_wear", false));
-        Button addSouls = new Button(activity);
-        addSouls.setText(strings.getString(R.string.touch_cheat_add_souls));
-        addSouls.setAllCaps(false);
-        addSouls.setOnClickListener(v -> {
+        menu.heading("Cheats");
+        MenuRows.Toggle cheatHp = menu.toggle(strings.getString(R.string.touch_cheat_hp), render.getBoolean("cheat_hp", false), "");
+        MenuRows.Toggle cheatStamina = menu.toggle(strings.getString(R.string.touch_cheat_stamina),
+            render.getBoolean("cheat_stamina", false), "");
+        MenuRows.Toggle cheatWear = menu.toggle(strings.getString(R.string.touch_cheat_wear),
+            render.getBoolean("cheat_wear", false), "");
+        menu.action(strings.getString(R.string.touch_cheat_add_souls), null, "At once; use it as often as you like.", () -> {
             RuntimeActivity.nativeSetOption("cheat_add_souls", "10000");
             android.widget.Toast.makeText(activity, strings.getString(R.string.touch_cheat_souls_added),
                 android.widget.Toast.LENGTH_SHORT).show();
         });
-        gameSec.addView(addSouls);
 
-        // --- Troubleshooting: the GPU driver page, debug logging, the log zip, the frame capture, then Advanced.
-        // Qualcomm and Mali devices: open the GPU driver page (download / switch Turnip or PanVK).
-        Button driverButton = null;
+        // --- Advanced: the GPU driver page, logs and reports, then the GPU compatibility (testing) switches.
+        menu.page("Advanced");
         if (GpuDriverStore.supported()) {
-            driverButton = new Button(activity);
             GpuDriverStore.Installed driver = GpuDriverStore.selectedDriver(activity);
-            driverButton.setText(strings.getString(R.string.touch_gpu_driver,
-                driver != null ? driver.metadata.name : strings.getString(R.string.touch_gpu_driver_system)));
-            driverButton.setAllCaps(false);
-            toolsSec.addView(driverButton);
+            menu.action("GPU driver", driver != null ? driver.metadata.name : strings.getString(R.string.touch_gpu_driver_system),
+                "Download or switch the GPU driver.", () -> { menu.dismiss(); activity.openGpuDriverPage(); });
         }
         // Diagnostics (the owner, 2026-11-11: off for regular play): read at start.
-        CheckBox debugLog = option(toolsSec, strings.getString(R.string.touch_debug_log),
-            strings.getString(R.string.touch_debug_log_help),
-            render.getBoolean("debug_log", RuntimeActivity.DEFAULT_DEBUG_LOG));
-        // The log zip in Download plus the public repository's issue form, filled in (ProblemReport; the owner,
-        // 2026-11-25).
-        Button reportButton = new Button(activity);
-        reportButton.setText(strings.getString(R.string.touch_report_problem));
-        reportButton.setAllCaps(false);
-        toolsSec.addView(reportButton);
-        // A zip of the game's logs through the system file picker, so a player can attach it to a bug report from the
-        // phone (Android 11+ hides Android/data from file managers; LR's public #4, the owner's S25).
-        Button logsButton = new Button(activity);
-        logsButton.setText(strings.getString(R.string.touch_save_logs));
-        logsButton.setAllCaps(false);
-        toolsSec.addView(logsButton);
-        // One gameplay frame's render targets, resolves and render-to-texture textures into logs/frame_capture,
-        // which Save logs zips (Adreno 650 / 660 gameplay colours, issues #8 / #18). Applies at once, after a delay
-        // so the player is back in the game.
-        Button captureButton = new Button(activity);
-        captureButton.setText(strings.getString(R.string.touch_frame_capture));
-        captureButton.setAllCaps(false);
-        toolsSec.addView(captureButton);
-        hint(toolsSec, strings.getString(R.string.touch_frame_capture_help));
-        // Advanced, closed until tapped: the CPU core switch and the GPU compatibility (testing) switches.
-        LinearLayout advanced = subsection(toolsSec, strings.getString(R.string.touch_advanced));
-        // Prime core (on by default since 2026-11-20, the owner: "smoother, even with a bit more prime core"): the
-        // game's main thread, the GPU command thread and the draw thread may also run on the fastest core. At once.
-        CheckBox primeCore = option(advanced, strings.getString(R.string.touch_prime_core),
-            strings.getString(R.string.touch_prime_core_help), render.getBoolean("prime", RuntimeActivity.DEFAULT_PRIME));
-        // Sustained performance mode (off by default; RuntimeActivity.setSustainedPerformance, issue #34). At once.
-        boolean sustainedSupported = RuntimeActivity.sustainedSupported(activity);
-        CheckBox sustained = option(advanced, strings.getString(R.string.touch_sustained),
-            strings.getString(sustainedSupported ? R.string.touch_sustained_help : R.string.touch_sustained_unsupported),
-            sustainedSupported && render.getBoolean(RuntimeActivity.SUSTAINED, false));
-        sustained.setEnabled(sustainedSupported);
-        // GPU compatibility (testing): renderer paths for GPUs that draw the game wrongly (issues #8, #11).
-        header(advanced, strings.getString(R.string.touch_section_compat));
-        hint(advanced, strings.getString(R.string.touch_compat_help)).setPadding(0, 0, 0,
-            Math.round(4f * getResources().getDisplayMetrics().density));
-        CheckBox compatShortcuts = option(advanced, strings.getString(R.string.touch_compat_shortcuts),
-            strings.getString(R.string.touch_compat_shortcuts_help), render.getBoolean("compat_shortcuts", false));
-        // The 1080p flash bisect switches (2026-11-22): development builds only (RuntimeActivity ignores them in
-        // release builds too).
-        boolean bisect = BuildConfig.DEBUG;
-        CheckBox compatShortcutsTransfers = !bisect ? null : option(advanced,
-            strings.getString(R.string.touch_compat_shortcuts_transfers),
-            strings.getString(R.string.touch_compat_shortcuts_part_help),
-            render.getBoolean("compat_shortcuts_transfers", false));
-        CheckBox compatShortcutsResolves = !bisect ? null : option(advanced,
-            strings.getString(R.string.touch_compat_shortcuts_resolves),
-            strings.getString(R.string.touch_compat_shortcuts_part_help),
-            render.getBoolean("compat_shortcuts_resolves", false));
-        CheckBox compatFeedOff = !bisect ? null : option(advanced, strings.getString(R.string.touch_compat_feed_off),
-            strings.getString(R.string.touch_compat_resolve_part_help), render.getBoolean("compat_feed_off", false));
-        CheckBox compatLazyOff = !bisect ? null : option(advanced, strings.getString(R.string.touch_compat_lazy_off),
-            strings.getString(R.string.touch_compat_resolve_part_help), render.getBoolean("compat_lazy_off", false));
-        CheckBox compat7e3Off = !bisect ? null : option(advanced, strings.getString(R.string.touch_compat_7e3_resolve_off),
-            strings.getString(R.string.touch_compat_resolve_part_help),
-            render.getBoolean("compat_7e3_resolve_off", false));
-        CheckBox compatGpl = option(advanced, strings.getString(R.string.touch_compat_gpl),
-            strings.getString(R.string.touch_compat_gpl_help), render.getBoolean("compat_gpl", false));
-        CheckBox compatDynrender = option(advanced, strings.getString(R.string.touch_compat_dynrender),
-            strings.getString(R.string.touch_compat_dynrender_help), render.getBoolean("compat_dynrender", false));
-        // Turnip's own switches only where Turnip runs (Adreno: GpuDriverStore.selectedDriver is always a Turnip);
-        // elsewhere the stored values stay as they are.
-        boolean turnip = GpuDriverStore.vendor() == GpuDriverStore.Vendor.ADRENO;
-        final String[] tuModes = { "", "sysmem", "gmem" };
-        RadioButton compatTuMode = null;
-        CheckBox compatNoUbwc = null, compatTuReserve = null;
-        if (turnip) {
-            int tuMode = java.util.Arrays.asList(tuModes).indexOf(render.getString("compat_tu_mode", ""));
-            // "Automatic" names what it means on GPUs where it is sysmem (GpuDriverStore.needsTurnipSysmem).
-            GpuDriverStore.Installed selected = GpuDriverStore.selectedDriver(activity);
-            boolean autoSysmem = selected != null && GpuDriverStore.isTurnip(selected)
-                && GpuDriverStore.needsTurnipSysmem(GpuDriverStore.gpuModel(), selected.metadata);
-            compatTuMode = radio(advanced, strings.getString(R.string.touch_compat_tu_mode), Math.max(tuMode, 0),
-                strings.getString(autoSysmem ? R.string.touch_compat_tu_auto_sysmem : R.string.touch_compat_tu_auto),
-                strings.getString(R.string.touch_compat_tu_sysmem),
-                strings.getString(R.string.touch_compat_tu_gmem));
-            compatNoUbwc = option(advanced, strings.getString(R.string.touch_compat_tu_noubwc), null,
-                render.getBoolean("compat_tu_noubwc", false));
-            compatTuReserve = option(advanced, strings.getString(R.string.touch_compat_tu_reserve), null,
-                render.getBoolean("compat_tu_reserve", false));
-        }
-        final RadioButton compatTuModeChoice = compatTuMode;
-        final CheckBox compatNoUbwcBox = compatNoUbwc, compatTuReserveBox = compatTuReserve;
-        CheckBox compatShader = option(advanced, strings.getString(R.string.touch_compat_shader),
-            strings.getString(R.string.touch_compat_shader_help), render.getBoolean("compat_shader", false));
-        CheckBox compatDecodeBc = option(advanced, strings.getString(R.string.touch_compat_decode_bc),
-            strings.getString(R.string.touch_compat_decode_bc_help), render.getBoolean("compat_decode_bc", false));
-        CheckBox compatHdr = option(advanced, strings.getString(R.string.touch_compat_hdr),
-            strings.getString(R.string.touch_compat_hdr_help), render.getBoolean("compat_hdr_r11g11b10", false));
-        // Mali tests: shown on Mali GPUs only (RuntimeActivity.addCompatArgumentsTo applies them only there too).
-        boolean mali = GpuDriverStore.vendor() == GpuDriverStore.Vendor.MALI;
-        final CheckBox maliRelaxed = !mali ? null : option(advanced,
-            strings.getString(R.string.touch_mali_relaxed_interpolators),
-            strings.getString(R.string.touch_mali_relaxed_interpolators_help),
-            render.getBoolean(RuntimeActivity.MALI_RELAXED_INTERPOLATORS, false));
-        final CheckBox maliNoRobust = !mali ? null : option(advanced,
-            strings.getString(R.string.touch_mali_no_robust), strings.getString(R.string.touch_mali_no_robust_help),
-            render.getBoolean(RuntimeActivity.MALI_NO_ROBUST, false));
-        final CheckBox maliTransfers = !mali ? null : option(advanced,
-            strings.getString(R.string.touch_mali_transfers), strings.getString(R.string.touch_mali_transfers_help),
-            render.getBoolean(RuntimeActivity.MALI_TRANSFER_SHORTCUTS, false));
-        final CheckBox maliFixedRate = !mali ? null : option(advanced,
-            strings.getString(R.string.touch_mali_fixed_rate), strings.getString(R.string.touch_mali_fixed_rate_help),
-            render.getBoolean(RuntimeActivity.MALI_FIXED_RATE, false));
-        final CheckBox maliSkipLoads = !mali ? null : option(advanced,
-            strings.getString(R.string.touch_mali_skip_loads), strings.getString(R.string.touch_mali_skip_loads_help),
-            render.getBoolean(RuntimeActivity.MALI_SKIP_LOADS, false));
-
-        scroll.addView(content);
-        // The title row with Exit at its right (the owner, 2026-11-22: "an exit button top right in the ctrl menu").
-        LinearLayout titleRow = new LinearLayout(activity);
-        titleRow.setOrientation(LinearLayout.HORIZONTAL);
-        titleRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        int titlePad = Math.round(24f * getResources().getDisplayMetrics().density);
-        titleRow.setPadding(titlePad, Math.round(18f * getResources().getDisplayMetrics().density),
-                            Math.round(12f * getResources().getDisplayMetrics().density), 0);
-        TextView titleText = new TextView(activity);
-        titleText.setTextAppearance(android.R.style.TextAppearance_DeviceDefault_DialogWindowTitle);
-        titleText.setText(strings.getString(R.string.touch_settings_title));
-        titleRow.addView(titleText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Button exitButton = new Button(activity, null, android.R.attr.borderlessButtonStyle);
-        exitButton.setText(strings.getString(R.string.exit_game));
-        exitButton.setTextColor(Color.rgb(255, 140, 120));
-        // Pause game, in amber left of Exit (the owner, 2026-11-26).
-        Button pauseButton = new Button(activity, null, android.R.attr.borderlessButtonStyle);
-        pauseButton.setText(strings.getString(R.string.pause_game));
-        pauseButton.setTextColor(RuntimeActivity.PAUSE_AMBER);
-        titleRow.addView(pauseButton, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        titleRow.addView(exitButton, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        AlertDialog settingsDialog = new AlertDialog.Builder(activity)
-            .setCustomTitle(titleRow)
-            .setView(scroll)
-            .setPositiveButton(strings.getString(R.string.touch_apply), (dialog, which) -> {
-                applyLook.run();
-                applySettings(toggle.isChecked(), size.getProgress() + 60, opacity.getProgress() + 25,
-                              radioChoice(ctrlChoice) != 0, false, radioChoice(ctrlChoice) == 2);
-                final String nextStartBefore = RuntimeActivity.nextStartState(RuntimeActivity.renderPrefs(activity));
-                RuntimeActivity.renderPrefs(activity).edit()
-                    .putBoolean("debug_log", debugLog.isChecked())
-                    .putBoolean("overlay", perfOverlay.isChecked())
-                    .putBoolean("dof", depthOfField.isChecked())
-                    .putString("render_height", RuntimeActivity.RENDER_HEIGHTS[resolutionChoice.getSelectedItemPosition()])
-                    .putBoolean("fsr", fsr.isChecked())
-                    .putBoolean("aniso", aniso.isChecked())
-                    .putBoolean("wide", wide.isChecked())
-                    .putString("aa", aaSpinner == null ? "off" : aaModes[aaSpinner.getSelectedItemPosition()])
-                    .putString("language", RuntimeActivity.LANGUAGE_IDS[language.getSelectedItemPosition()])
-                    .putBoolean("cheat_hp", cheatHp.isChecked())
-                    .putBoolean(RuntimeActivity.PAUSE_IN_BACKGROUND, pauseInBackground.isChecked())
-                    .putBoolean("cheat_stamina", cheatStamina.isChecked())
-                    .putBoolean("cheat_wear", cheatWear.isChecked())
-                    .putBoolean("compat_shortcuts", compatShortcuts.isChecked())
-                    .putBoolean("compat_shortcuts_transfers", checked(compatShortcutsTransfers))
-                    .putBoolean("compat_shortcuts_resolves", checked(compatShortcutsResolves))
-                    .putBoolean("compat_feed_off", checked(compatFeedOff))
-                    .putBoolean("compat_lazy_off", checked(compatLazyOff))
-                    .putBoolean("compat_7e3_resolve_off", checked(compat7e3Off))
-                    .putBoolean("compat_gpl", compatGpl.isChecked())
-                    .putBoolean("compat_dynrender", compatDynrender.isChecked())
-                    .putString("compat_tu_mode", compatTuModeChoice == null ? render.getString("compat_tu_mode", "")
-                        : tuModes[radioChoice(compatTuModeChoice)])
-                    .putBoolean("compat_tu_noubwc", compatNoUbwcBox == null ? render.getBoolean("compat_tu_noubwc", false)
-                        : compatNoUbwcBox.isChecked())
-                    .putBoolean("compat_tu_reserve", compatTuReserveBox == null ? render.getBoolean("compat_tu_reserve", false)
-                        : compatTuReserveBox.isChecked())
-                    .putBoolean("compat_shader", compatShader.isChecked())
-                    .putBoolean("compat_decode_bc", compatDecodeBc.isChecked())
-                    .putBoolean("compat_hdr_r11g11b10", compatHdr.isChecked())
-                    .putBoolean(RuntimeActivity.MALI_RELAXED_INTERPOLATORS, maliRelaxed == null
-                        ? render.getBoolean(RuntimeActivity.MALI_RELAXED_INTERPOLATORS, false) : maliRelaxed.isChecked())
-                    .putBoolean(RuntimeActivity.MALI_NO_ROBUST, maliNoRobust == null
-                        ? render.getBoolean(RuntimeActivity.MALI_NO_ROBUST, false) : maliNoRobust.isChecked())
-                    .putBoolean(RuntimeActivity.MALI_TRANSFER_SHORTCUTS, maliTransfers == null
-                        ? render.getBoolean(RuntimeActivity.MALI_TRANSFER_SHORTCUTS, false) : maliTransfers.isChecked())
-                    .putBoolean(RuntimeActivity.MALI_FIXED_RATE, maliFixedRate == null
-                        ? render.getBoolean(RuntimeActivity.MALI_FIXED_RATE, false) : maliFixedRate.isChecked())
-                    .putBoolean(RuntimeActivity.MALI_SKIP_LOADS, maliSkipLoads == null
-                        ? render.getBoolean(RuntimeActivity.MALI_SKIP_LOADS, false) : maliSkipLoads.isChecked())
-                    .putBoolean(RuntimeActivity.SUSTAINED, sustained.isChecked())
-                    .putBoolean("prime", primeCore.isChecked()).commit();  // on disk before a restart below
-                RuntimeActivity.nativeSetOption("cheat_hp", cheatHp.isChecked() ? "1" : "0");
-                RuntimeActivity.nativeSetOption("cheat_stamina", cheatStamina.isChecked() ? "1" : "0");
-                RuntimeActivity.nativeSetOption("cheat_wear", cheatWear.isChecked() ? "1" : "0");
-                RuntimeActivity.nativeSetOption("prime", primeCore.isChecked() ? "1" : "0");
-                if (sustainedSupported) activity.setSustainedPerformance(sustained.isChecked());
-                activity.setPerfOverlay(perfOverlay.isChecked());
-                if (companion != null) activity.applyCompanionSetting(companion.isChecked(), companionHide.isChecked());
-                RuntimeActivity.nativeSetOption("dof", depthOfField.isChecked() ? "1" : "0");
-                RuntimeActivity.nativeSetOption("aa", aaSpinner == null ? "off" : aaModes[aaSpinner.getSelectedItemPosition()]);
-                int rate = radioChoice(fpsChoice);
-                activity.applyFrameRate(rate == 0 ? "30" : rate == 1 ? "40" : "60", rate == 3);
-                if (!nextStartBefore.equals(RuntimeActivity.nextStartState(RuntimeActivity.renderPrefs(activity))))
-                    activity.offerRestart();
-            })
-            .setNegativeButton(strings.getString(R.string.touch_cancel), null)
-            .create();
-        settingsDialog.setOnDismissListener(ignored -> {
-            settingsToggle = null;
-            controllerHint = null;
-            settingsChoiceEdited = false;
-            settingsDialogOpen = false;
-            syncCtrlPin();
-        });
-        if (driverButton != null) {
-            driverButton.setOnClickListener(v -> {
-                settingsDialog.dismiss();
-                activity.openGpuDriverPage();
-            });
-        }
-        folderButton.setOnClickListener(v -> {
-            settingsDialog.dismiss();
-            activity.openGameFolderPage();
-        });
-        logsButton.setOnClickListener(v -> {
-            settingsDialog.dismiss();
-            activity.startLogExport();
-        });
-        reportButton.setOnClickListener(v -> {
-            settingsDialog.dismiss();
-            ProblemReport.show(activity);
-        });
-        captureButton.setOnClickListener(v -> {
-            settingsDialog.dismiss();
+        MenuRows.Toggle debugLog = menu.toggle("Debug logging", render.getBoolean("debug_log", RuntimeActivity.DEFAULT_DEBUG_LOG),
+            strings.getString(R.string.touch_debug_log_help) + NEXT_START);
+        // A zip of the game's logs through the system file picker (Android 11+ hides Android/data from file managers).
+        menu.action("Save logs", null, "A zip of the game's logs for a bug report.",
+            () -> { menu.dismiss(); activity.startLogExport(); });
+        // The log zip in Download plus the public repository's issue form, filled in (ProblemReport).
+        menu.action("Report a problem", null, "Saves the logs and opens a GitHub issue form, filled in.",
+            () -> { menu.dismiss(); ProblemReport.show(activity); });
+        // One gameplay frame's render targets, resolves and textures into logs/frame_capture (issues #8 / #18).
+        menu.action("Capture one frame", null, strings.getString(R.string.touch_frame_capture_help), () -> {
+            menu.dismiss();
             RuntimeActivity.nativeSetOption("frame_capture", String.valueOf(FRAME_CAPTURE_DELAY_S));
             android.widget.Toast.makeText(activity, strings.getString(R.string.frame_capture_started,
                 FRAME_CAPTURE_DELAY_S), android.widget.Toast.LENGTH_LONG).show();
         });
-        backupsButton.setOnClickListener(v -> {
-            settingsDialog.dismiss();
-            activity.openSaveBackupsPage();
-        });
-        padButton.setOnClickListener(v -> {
-            settingsDialog.dismiss();
-            PadRemap.show(activity);
-        });
-        // As the dialog button did: the touch settings applied (so the editor shows them), then the editor.
-        editLayoutButton.setOnClickListener(v -> {
+        // GPU compatibility (testing): renderer paths for GPUs that draw the game wrongly (issues #8, #11).
+        menu.heading("GPU compatibility (testing)");
+        String compatNote = " " + strings.getString(R.string.touch_compat_help);
+        MenuRows.Toggle compatShortcuts = menu.toggle("Renderer shortcuts off", render.getBoolean("compat_shortcuts", false),
+            strings.getString(R.string.touch_compat_shortcuts_help) + compatNote);
+        // The 1080p flash bisect switches (2026-11-22): development builds only.
+        boolean bisect = BuildConfig.DEBUG;
+        String partHelp = strings.getString(R.string.touch_compat_shortcuts_part_help) + NEXT_START;
+        String resolvePartHelp = strings.getString(R.string.touch_compat_resolve_part_help) + NEXT_START;
+        MenuRows.Toggle compatShortcutsTransfers = !bisect ? null : menu.toggle("Only transfer shortcuts off",
+            render.getBoolean("compat_shortcuts_transfers", false), partHelp);
+        MenuRows.Toggle compatShortcutsResolves = !bisect ? null : menu.toggle("Only resolve shortcuts off",
+            render.getBoolean("compat_shortcuts_resolves", false), partHelp);
+        MenuRows.Toggle compatFeedOff = !bisect ? null : menu.toggle("Only resolve feeding off",
+            render.getBoolean("compat_feed_off", false), resolvePartHelp);
+        MenuRows.Toggle compatLazyOff = !bisect ? null : menu.toggle("Only lazy resolve copies off",
+            render.getBoolean("compat_lazy_off", false), resolvePartHelp);
+        MenuRows.Toggle compat7e3Off = !bisect ? null : menu.toggle("Only direct HDR resolves off",
+            render.getBoolean("compat_7e3_resolve_off", false), resolvePartHelp);
+        MenuRows.Toggle compatGpl = menu.toggle("Pipeline libraries off", render.getBoolean("compat_gpl", false),
+            strings.getString(R.string.touch_compat_gpl_help) + compatNote);
+        MenuRows.Toggle compatDynrender = menu.toggle("Dynamic rendering off", render.getBoolean("compat_dynrender", false),
+            strings.getString(R.string.touch_compat_dynrender_help) + compatNote);
+        // Turnip's own switches only where Turnip runs (Adreno); elsewhere the stored values stay as they are.
+        boolean turnip = GpuDriverStore.vendor() == GpuDriverStore.Vendor.ADRENO;
+        final String[] tuModes = { "", "sysmem", "gmem" };
+        MenuRows.Choice compatTuMode = null;
+        MenuRows.Toggle compatNoUbwc = null, compatTuReserve = null;
+        if (turnip) {
+            int tuMode = java.util.Arrays.asList(tuModes).indexOf(render.getString("compat_tu_mode", ""));
+            // "Auto" names what it means on GPUs where it is sysmem (GpuDriverStore.needsTurnipSysmem).
+            GpuDriverStore.Installed selected = GpuDriverStore.selectedDriver(activity);
+            boolean autoSysmem = selected != null && GpuDriverStore.isTurnip(selected)
+                && GpuDriverStore.needsTurnipSysmem(GpuDriverStore.gpuModel(), selected.metadata);
+            compatTuMode = menu.choice("Turnip rendering", Math.max(tuMode, 0),
+                "Turnip drivers only. Direct to memory (sysmem) fixes GPU hangs on some Adreno GPUs." + compatNote,
+                autoSysmem ? "Auto (sysmem)" : "Auto", "Sysmem", "Tiled (gmem)");
+            compatNoUbwc = menu.toggle("Turnip compression off", render.getBoolean("compat_tu_noubwc", false),
+                "Turnip drivers only: image compression (UBWC) off." + compatNote);
+            compatTuReserve = menu.toggle("Turnip reserved set", render.getBoolean("compat_tu_reserve", false),
+                "Turnip drivers only: keeps its reserved descriptor set." + compatNote);
+        }
+        final MenuRows.Choice compatTuModeChoice = compatTuMode;
+        final MenuRows.Toggle compatNoUbwcBox = compatNoUbwc, compatTuReserveBox = compatTuReserve;
+        MenuRows.Toggle compatShader = menu.toggle("Shader shortcuts off", render.getBoolean("compat_shader", false),
+            strings.getString(R.string.touch_compat_shader_help) + compatNote);
+        MenuRows.Toggle compatDecodeBc = menu.toggle("Decode compressed textures", render.getBoolean("compat_decode_bc", false),
+            strings.getString(R.string.touch_compat_decode_bc_help) + compatNote);
+        MenuRows.Toggle compatHdr = menu.toggle("Smaller HDR scene image", render.getBoolean("compat_hdr_r11g11b10", false),
+            strings.getString(R.string.touch_compat_hdr_help) + compatNote);
+        // Mali tests: shown on Mali GPUs only (RuntimeActivity.addCompatArgumentsTo applies them only there too).
+        boolean mali = GpuDriverStore.vendor() == GpuDriverStore.Vendor.MALI;
+        final MenuRows.Toggle maliRelaxed = !mali ? null : menu.toggle("Mali: 16-bit vertex outputs",
+            render.getBoolean(RuntimeActivity.MALI_RELAXED_INTERPOLATORS, false),
+            strings.getString(R.string.touch_mali_relaxed_interpolators_help) + NEXT_START);
+        final MenuRows.Toggle maliNoRobust = !mali ? null : menu.toggle("Mali: buffer range checks off",
+            render.getBoolean(RuntimeActivity.MALI_NO_ROBUST, false),
+            strings.getString(R.string.touch_mali_no_robust_help) + NEXT_START);
+        final MenuRows.Toggle maliTransfers = !mali ? null : menu.toggle("Mali: fewer render target copies",
+            render.getBoolean(RuntimeActivity.MALI_TRANSFER_SHORTCUTS, false),
+            strings.getString(R.string.touch_mali_transfers_help) + NEXT_START);
+        final MenuRows.Toggle maliFixedRate = !mali ? null : menu.toggle("Mali: fixed-rate compression",
+            render.getBoolean(RuntimeActivity.MALI_FIXED_RATE, false),
+            strings.getString(R.string.touch_mali_fixed_rate_help) + NEXT_START);
+        final MenuRows.Toggle maliSkipLoads = !mali ? null : menu.toggle("Mali: skip overwritten loads",
+            render.getBoolean(RuntimeActivity.MALI_SKIP_LOADS, false),
+            strings.getString(R.string.touch_mali_skip_loads_help) + NEXT_START);
+
+        // Pause (amber) and Quit at the top right (the owner, 2026-11-22 / 26), Apply and Cancel at the bottom.
+        menu.setPause(strings.getString(R.string.pause_game).replace(" game", ""), () -> activity.setGamePaused(true));
+        menu.setQuit(activity::confirmExit);
+        menu.setApply(() -> {
             applyLook.run();
-            applySettings(toggle.isChecked(), size.getProgress() + 60, opacity.getProgress() + 25,
-                          radioChoice(ctrlChoice) != 0, false, radioChoice(ctrlChoice) == 2);
-            enterEditor();
-            settingsDialog.dismiss();
+            applyTouch.run();
+            final String nextStartBefore = RuntimeActivity.nextStartState(RuntimeActivity.renderPrefs(activity));
+            RuntimeActivity.renderPrefs(activity).edit()
+                .putBoolean("debug_log", debugLog.isChecked())
+                .putBoolean("overlay", perfOverlay.isChecked())
+                .putBoolean("dof", depthOfField.isChecked())
+                .putString("render_height", RuntimeActivity.RENDER_HEIGHTS[resolutionChoice.getSelectedItemPosition()])
+                .putBoolean("fsr", fsr.isChecked())
+                .putBoolean("aniso", aniso.isChecked())
+                .putBoolean("wide", wide.isChecked())
+                .putString("aa", aaSpinner == null ? "off" : aaModes[aaSpinner.getSelectedItemPosition()])
+                .putString("language", RuntimeActivity.LANGUAGE_IDS[language.getSelectedItemPosition()])
+                .putBoolean("cheat_hp", cheatHp.isChecked())
+                .putBoolean(RuntimeActivity.PAUSE_IN_BACKGROUND, pauseInBackground.isChecked())
+                .putBoolean(RuntimeActivity.AUDIO_BUFFER, audioBuffer.isChecked())
+                .putBoolean("cheat_stamina", cheatStamina.isChecked())
+                .putBoolean("cheat_wear", cheatWear.isChecked())
+                .putBoolean("compat_shortcuts", compatShortcuts.isChecked())
+                .putBoolean("compat_shortcuts_transfers", checked(compatShortcutsTransfers))
+                .putBoolean("compat_shortcuts_resolves", checked(compatShortcutsResolves))
+                .putBoolean("compat_feed_off", checked(compatFeedOff))
+                .putBoolean("compat_lazy_off", checked(compatLazyOff))
+                .putBoolean("compat_7e3_resolve_off", checked(compat7e3Off))
+                .putBoolean("compat_gpl", compatGpl.isChecked())
+                .putBoolean("compat_dynrender", compatDynrender.isChecked())
+                .putString("compat_tu_mode", compatTuModeChoice == null ? render.getString("compat_tu_mode", "")
+                    : tuModes[compatTuModeChoice.getSelectedItemPosition()])
+                .putBoolean("compat_tu_noubwc", compatNoUbwcBox == null ? render.getBoolean("compat_tu_noubwc", false)
+                    : compatNoUbwcBox.isChecked())
+                .putBoolean("compat_tu_reserve", compatTuReserveBox == null ? render.getBoolean("compat_tu_reserve", false)
+                    : compatTuReserveBox.isChecked())
+                .putBoolean("compat_shader", compatShader.isChecked())
+                .putBoolean("compat_decode_bc", compatDecodeBc.isChecked())
+                .putBoolean("compat_hdr_r11g11b10", compatHdr.isChecked())
+                .putBoolean(RuntimeActivity.MALI_RELAXED_INTERPOLATORS, maliRelaxed == null
+                    ? render.getBoolean(RuntimeActivity.MALI_RELAXED_INTERPOLATORS, false) : maliRelaxed.isChecked())
+                .putBoolean(RuntimeActivity.MALI_NO_ROBUST, maliNoRobust == null
+                    ? render.getBoolean(RuntimeActivity.MALI_NO_ROBUST, false) : maliNoRobust.isChecked())
+                .putBoolean(RuntimeActivity.MALI_TRANSFER_SHORTCUTS, maliTransfers == null
+                    ? render.getBoolean(RuntimeActivity.MALI_TRANSFER_SHORTCUTS, false) : maliTransfers.isChecked())
+                .putBoolean(RuntimeActivity.MALI_FIXED_RATE, maliFixedRate == null
+                    ? render.getBoolean(RuntimeActivity.MALI_FIXED_RATE, false) : maliFixedRate.isChecked())
+                .putBoolean(RuntimeActivity.MALI_SKIP_LOADS, maliSkipLoads == null
+                    ? render.getBoolean(RuntimeActivity.MALI_SKIP_LOADS, false) : maliSkipLoads.isChecked())
+                .putBoolean(RuntimeActivity.SUSTAINED, sustained.isChecked())
+                .putBoolean("prime", primeCore.isChecked()).commit();  // on disk before a restart below
+            RuntimeActivity.nativeSetOption("cheat_hp", cheatHp.isChecked() ? "1" : "0");
+            RuntimeActivity.nativeSetOption("cheat_stamina", cheatStamina.isChecked() ? "1" : "0");
+            RuntimeActivity.nativeSetOption("cheat_wear", cheatWear.isChecked() ? "1" : "0");
+            RuntimeActivity.nativeSetOption("prime", primeCore.isChecked() ? "1" : "0");
+            if (sustainedSupported) activity.setSustainedPerformance(sustained.isChecked());
+            activity.setPerfOverlay(perfOverlay.isChecked());
+            if (companion != null) activity.applyCompanionSetting(companion.isChecked(), companionHide.isChecked());
+            RuntimeActivity.nativeSetOption("dof", depthOfField.isChecked() ? "1" : "0");
+            RuntimeActivity.nativeSetOption("aa", aaSpinner == null ? "off" : aaModes[aaSpinner.getSelectedItemPosition()]);
+            int rate = fpsChoice.getSelectedItemPosition();
+            activity.applyFrameRate(rate == 0 ? "30" : rate == 1 ? "40" : "60", rate == 3);
+            if (!nextStartBefore.equals(RuntimeActivity.nextStartState(RuntimeActivity.renderPrefs(activity))))
+                activity.offerRestart();
         });
-        exitButton.setOnClickListener(v -> {
-            settingsDialog.dismiss();
-            activity.confirmExit();
-        });
-        pauseButton.setOnClickListener(v -> {
-            settingsDialog.dismiss();
-            activity.setGamePaused(true);
+        menu.setOnDismissed(() -> {
+            settingsToggle = null;
+            settingsChoiceEdited = false;
+            settingsDialogOpen = false;
+            syncCtrlPin();
         });
         settingsDialogOpen = true;
         syncCtrlPin();
-        settingsDialog.show();
+        menu.show();
     }
 
-    private interface ProgressChanged { void update(int value); }
-
-    private static SeekBar.OnSeekBarChangeListener seekListener(ProgressChanged listener) {
-        return new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress,
-                                                     boolean fromUser) {
-                listener.update(progress);
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
-        };
+    /** A toggle's state; false for one the menu does not show in this build. */
+    private static boolean checked(MenuRows.Toggle box) {
+        return box != null && box.isChecked();
     }
 
     private void enterEditor() {
@@ -1643,7 +1308,7 @@ final class TouchControlsView extends View {
     private void drawEditorToolbar(Canvas canvas) {
         boolean ctrlSelected = selected == TouchControlLayout.CTRL;
         String description = selected < 0 ? "Drag a control · tap to select"
-            : ctrlSelected ? "CTRL · always shown"
+            : ctrlSelected ? "MENU · always shown"
             : NAMES[selected] + (draft.visible[selected] ? " · visible" : " · hidden")
                 + " · size " + Math.round(draft.scale[selected] * 100f) + "%";
         paint.setStyle(Paint.Style.FILL);
@@ -1698,7 +1363,7 @@ final class TouchControlsView extends View {
 
     private void drawEditorCtrl(Canvas canvas) {
         float x = settingX(), y = settingY();
-        drawButton(canvas, x, y, settingRadius(), "CTRL", false,
+        drawButton(canvas, x, y, settingRadius(), "MENU", false,
                    Math.max(.70f, draft.opacity));
         if (selected == TouchControlLayout.CTRL) {
             paint.setStyle(Paint.Style.STROKE);
@@ -1736,10 +1401,10 @@ final class TouchControlsView extends View {
         if (ctrl.labelRotation != 0f) {
             canvas.save();
             canvas.rotate(ctrl.labelRotation, ctrl.labelX, ctrl.labelY);
-            canvas.drawText("CTRL", ctrl.labelX, baseline, paint);
+            canvas.drawText("MENU", ctrl.labelX, baseline, paint);
             canvas.restore();
         } else {
-            canvas.drawText("CTRL", ctrl.labelX, baseline, paint);
+            canvas.drawText("MENU", ctrl.labelX, baseline, paint);
         }
         canvas.restore();
         paint.setFakeBoldText(false);

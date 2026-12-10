@@ -4,7 +4,7 @@
     <!-- Section headers -->
     <string name="touch_section_controls">Controls</string>
     <string name="touch_group_on_screen">On-screen controls</string>
-    <string name="touch_ctrl_button">CTRL button</string>
+    <string name="touch_ctrl_button">Menu button</string>
     <string name="touch_ctrl_always">Always shown</string>
     <string name="touch_ctrl_tab">Slides into a small tab when not in use</string>
     <string name="touch_ctrl_removed">Removed 30 s after the game starts (then Back opens these settings)</string>
@@ -25,8 +25,8 @@
     <!-- Touch controls -->
     <string name="touch_show_controls">Show touch controls</string>
     <string name="touch_controller_hint">A controller is connected, so touch controls hide on their own. Tick this to use both.</string>
-    <string name="touch_control_size">Size of the touch controls and the CTRL button: %1$d%%</string>
-    <string name="touch_opacity">Opacity of the touch controls and the CTRL button: %1$d%%</string>
+    <string name="touch_control_size">Size of the touch controls and the Menu button: %1$d%%</string>
+    <string name="touch_opacity">Opacity of the touch controls and the Menu button: %1$d%%</string>
     <string name="touch_look_drag">Drag on the screen to move the camera</string>
     <string name="touch_look_drag_help">Touch the right part of the screen away from the buttons and drag. The right stick stays; hide it with Edit touch controls layout if you like.</string>
     <string name="touch_look_speed">Camera drag speed: %1$d%%</string>
@@ -139,6 +139,8 @@
     <string name="paused_hint">Tap anywhere or press a controller button to resume</string>
     <string name="touch_pause_background">Pause when the game leaves the screen</string>
     <string name="touch_pause_background_help">Holds the game and its sound while another app is in front or the screen is off. It stays paused when you come back, until you tap.</string>
+    <string name="touch_audio_buffer">Larger sound buffer (if the sound crackles) *</string>
+    <string name="touch_audio_buffer_help">Keeps about 75 ms of sound ready instead of 30, so a short hiccup on a busy phone no longer empties it. Sound comes about 45 ms later.</string>
     <string name="exit_title">Exit the game?</string>
     <string name="exit_message">Progress since the game last saved is lost. To be safe, choose Quit Game in the game\'s System menu first (it saves and returns to the title screen), then exit here.</string>
     <string name="exit_confirm">Exit</string>
@@ -175,7 +177,7 @@
     <string name="touch_compat_decode_bc">Decode compressed textures *</string>
     <string name="touch_frame_capture">Capture one frame for a bug report</string>
     <string name="touch_frame_capture_help">Saves the images the GPU draws for one gameplay frame into the logs (about 100–200 MB on the phone, replaced by the next capture). Close this menu and stand in the game; then use Save logs for a bug report. The game pauses for a moment while it saves.</string>
-    <string name="frame_capture_started">One frame is captured %1$d seconds from now. Then use CTRL → Save logs.</string>
+    <string name="frame_capture_started">One frame is captured %1$d seconds from now. Then use Menu → Advanced → Save logs.</string>
     <string name="touch_compat_decode_bc_help">The game\'s compressed (BC / DXT) textures are unpacked before use instead of read by the GPU directly. Uses more memory.</string>
     <!-- Mali tests (CTRL, Troubleshooting -> Advanced; Mali GPUs only) -->
     <string name="touch_mali_relaxed_interpolators">Mali test: 16-bit vertex outputs *</string>
@@ -338,7 +340,7 @@
     <!-- Save backups (CTRL, Troubleshooting; SaveBackups.java) -->
     <string name="touch_save_backups">Save backups …</string>
     <string name="backup_title">Save backups</string>
-    <string name="backup_explain">Copies of your save in a folder you choose, outside the app, so uninstalling the game does not delete them. A copy is made when the game has saved, at most every 10 minutes. The latest 10 and one for each of the last 7 days played are kept, up to 64 MB in all (the latest 3 always).</string>
+    <string name="backup_explain">Copies of your save in a folder you choose, outside the app, so uninstalling the game does not delete them. A copy is made when the game has saved, at most every 10 minutes. The latest 5 are kept, plus one from each of the 3 days you played before them (8 copies at most, about 56 MB).</string>
     <string name="backup_folder">Folder: %1$s</string>
     <string name="backup_off">Off</string>
     <string name="backup_pick_hint">Choose or create a folder, for example Documents/DS2 saves.</string>
