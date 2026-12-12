@@ -10,7 +10,7 @@ OUT=${1:?out dir}; mkdir -p "$OUT"
 a() { MSYS_NO_PATHCONV=1 adb "$@" </dev/null; }
 PKG=com.ds2recomp.android
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$OUT/check.log"; }
-for p in $PKG com.ds3recomp.android com.ducvd89.bloodborne com.lazaer.ds3 com.lrrecomp.android com.ds3recomp.probe bb-probe; do
+for p in $PKG com.ds3recomp.android app.gamenative com.sekirorecomp.android com.ducvd89.bloodborne com.lazaer.ds3 com.lrrecomp.android com.ds3recomp.probe bb-probe; do
   [ -n "$(a shell pidof $p | tr -d '\r')" ] && { log "$p is running: not touching the device"; exit 1; }
 done
 a shell dumpsys power | grep -q "mWakefulness=Awake" && [ "${DS2_DEVICE_OK:-0}" != 1 ] \

@@ -664,6 +664,34 @@ void VulkanTextureCache::RequestTextures(uint32_t used_texture_mask) {
   }
 }
 
+void VulkanTextureCache::DebugBarrierBoundTextures(uint32_t fetch_constant_mask) {
+  constexpr VkPipelineStageFlags kWriters = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                            VK_PIPELINE_STAGE_TRANSFER_BIT |
+                                            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+  constexpr VkAccessFlags kWrites = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
+                                    VK_ACCESS_SHADER_WRITE_BIT;
+  uint32_t remaining = fetch_constant_mask;
+  uint32_t index;
+  while (rex::bit_scan_forward(remaining, &index)) {
+    remaining &= ~(uint32_t(1) << index);
+    const TextureBinding* binding = GetValidTextureBinding(index);
+    if (!binding) {
+      continue;
+    }
+    for (Texture* t : {binding->texture, binding->texture_signed}) {
+      auto* texture = static_cast<VulkanTexture*>(t);
+      if (!texture || texture->usage() != VulkanTexture::Usage::kGuestShaderSampled) {
+        continue;
+      }
+      command_processor_.PushImageMemoryBarrier(
+          texture->image(), ui::vulkan::util::InitializeSubresourceRange(), kWriters,
+          guest_shader_pipeline_stages_, kWrites, VK_ACCESS_SHADER_READ_BIT,
+          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+          VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, false);
+    }
+  }
+}
+
 VkImageView VulkanTextureCache::GetActiveBindingOrNullImageView(uint32_t fetch_constant_index,
                                                                 xenos::FetchOpDimension dimension,
                                                                 bool is_signed) {

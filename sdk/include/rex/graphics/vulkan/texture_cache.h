@@ -88,6 +88,9 @@ class VulkanTextureCache final : public TextureCache {
   // also since it may insert deferred barriers, before flushing the barriers
   // preceding host GPU work.
   void RequestTextures(uint32_t used_texture_mask) override;
+  // Diagnostics (gpu_debug_barrier_pixel_shader): every write -> shader read barriers on the textures
+  // bound to the fetch constants in the mask.
+  void DebugBarrierBoundTextures(uint32_t fetch_constant_mask);
 
   VkImageView GetActiveBindingOrNullImageView(uint32_t fetch_constant_index,
                                               xenos::FetchOpDimension dimension, bool is_signed);
@@ -227,6 +230,8 @@ class VulkanTextureCache final : public TextureCache {
     ~VulkanTexture();
 
     VkImage image() const { return image_; }
+
+    Usage usage() const { return usage_; }
 
     // Doesn't transition (the caller must insert the barrier).
     Usage SetUsage(Usage new_usage) {

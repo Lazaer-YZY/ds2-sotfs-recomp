@@ -255,6 +255,18 @@ final class GpuDriverStore {
         return !GMEM_CONFIRMED.contains(number);
     }
 
+    /**
+     * Turnip on Adreno 6xx: a new render pass before every blended draw that also writes depth
+     * (vulkan_pass_break_before_blend, #53). Without it the environment overlay over Majula's rock face drew
+     * single-frame blocks of garbage colour on the S10 (640) and the reporter's iQOO (642L); only a render pass
+     * break, TU_DEBUG flushall or syncdraw stopped them. About 9 breaks a frame there.
+     */
+    static boolean needsPassBreakBeforeBlend(String model, Installed driver) {
+        if (driver == null || !isTurnip(driver)) return false;
+        int number = DeviceProfile.adrenoNumber(model, DeviceProfile.socModel());
+        return number >= 600 && number < 700;
+    }
+
     /** DS2_VK_CUSTOM_DRIVER_MODE for a package: the player's choice, else its default. */
     static String loadMode(Context context, Installed driver) {
         String mode = preferences(context).getString(KEY_LOAD_MODE + driver.id(), null);

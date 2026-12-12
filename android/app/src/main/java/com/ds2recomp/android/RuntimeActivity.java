@@ -287,9 +287,15 @@ public final class RuntimeActivity extends SDLActivity {
         // Larger sound buffer (CTRL, #53: an iQOO Z7 crackled when the audio threads stalled 12-50 ms and the ~30 ms
         // queued ran dry): up to 16 frames queued, catch-ups below 14 (~75 ms ahead instead of ~32; that much more
         // sound delay). Thor A/B (2026-12-09, 12/10): no silent frames or repeats in gameplay either way.
+        // Catch-ups at least 4 ms apart (#53, v0.6.2's iQOO log): with the low mark 2 frames under the top, 95 % of
+        // callbacks were catch-ups, every device pull (~4 frames) was refilled as a burst 2 ms apart, and FMOD (a
+        // 4 x 256 ring, refilled by its own thread) fell behind on that phone: up to 23 % of the frames replayed a
+        // stale block (repeat at lag 4), heard as slowed-down, stretched sound. 4 ms still refills faster than the
+        // device takes (one frame per 5.33 ms) and stays close to the console's spacing.
         if (render.getBoolean(AUDIO_BUFFER, false)) {
             args.add("--audio_maxqframes=16");
             args.add("--audio_pace_low_frames=14");
+            args.add("--audio_pace_min_gap_us=4000");
         }
         // Anti-aliasing (CTRL, also switched live): FXAA on the 3D scene before the 2D layer (the resolve feed of the
         // scene; not with 1440p's resolution scaling, which has no resolve feeding). The swap post effect stays off.
@@ -1204,6 +1210,10 @@ public final class RuntimeActivity extends SDLActivity {
             if (renderPrefs(this).getBoolean("compat_tu_reserve", false)) {
                 nativeSetenv("tu_dont_reserve_descriptor_set", "false");
                 android.util.Log.i("ds2recomp", "tu_dont_reserve_descriptor_set=false");
+            }
+            if (GpuDriverStore.needsPassBreakBeforeBlend(GpuDriverStore.gpuModel(), driver)) {
+                nativeSetenv("REX_VULKAN_PASS_BREAK_BEFORE_BLEND", "true");
+                android.util.Log.i("ds2recomp", "vulkan_pass_break_before_blend (Adreno 6xx)");
             }
             String turnipFlags = turnipDebugFlags(renderPrefs(this));
             if (GpuDriverStore.isTurnip(driver) && GpuDriverStore.needsTurnipSysmem(GpuDriverStore.gpuModel(), driver.metadata)

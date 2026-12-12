@@ -254,6 +254,19 @@ REXCVAR_DEFINE_STRING(gpu_debug_zero_scissor_vertex_shader, "", "GPU/Vulkan",
                       "change while running")
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
+REXCVAR_DEFINE_BOOL(vulkan_pass_break_before_blend, false, "GPU/Vulkan",
+                    "Ends the render pass instance before every blended draw that also writes depth (unless it is "
+                    "the first draw of the instance). Turnip on Adreno 6xx: Dark Souls II's environment overlay "
+                    "(four such draws in a row over the material pass) drew single-frame blocks of garbage "
+                    "colour without breaks (#53).")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DEFINE_STRING(gpu_debug_barrier_pixel_shader, "", "GPU/Vulkan",
+                      "Diagnostics: <PS ucode hash, hex>[:<fetch constant mask, hex>]. Before every draw with "
+                      "that pixel shader: without a mask a full memory barrier (all commands, all memory); with "
+                      "a mask an image barrier from every write (attachment, transfer, compute) to the shader "
+                      "read on the textures bound to those fetch constants only; \":B\" only ends the render pass. "
+                      "Changeable while running.")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 REXCVAR_DEFINE_STRING(gpu_debug_skip_pixel_shader, "", "GPU/Vulkan",
                       "Diagnostics: skip every draw whose pixel shader has one of these ucode hashes (hex, "
                       "comma-separated). Can change while running")
@@ -3784,6 +3797,43 @@ bool VulkanCommandProcessor::SubmitBarriers(bool force_end_render_pass) {
   return true;
 }
 
+void VulkanCommandProcessor::DebugBarrierBeforeDraw(uint64_t pixel_shader_hash) {
+  static std::string parsed_value;
+  static uint64_t hash = 0;
+  static uint32_t mask = 0;
+  static bool pass_break = false;
+  const std::string& value = REXCVAR_GET(gpu_debug_barrier_pixel_shader);
+  if (value != parsed_value) {
+    parsed_value = value;
+    hash = std::strtoull(value.c_str(), nullptr, 16);
+    const size_t colon = value.find(':');
+    // ":B" only ends the render pass before the draw (no barrier).
+    pass_break = colon != std::string::npos && value.compare(colon + 1, std::string::npos, "B") == 0;
+    mask = colon == std::string::npos || pass_break
+               ? 0
+               : uint32_t(std::strtoul(value.c_str() + colon + 1, nullptr, 16));
+    REXGPU_INFO("gpu_debug_barrier_pixel_shader: PS {:016X}, fetch constant mask {:08X}", hash, mask);
+  }
+  if (!hash || pixel_shader_hash != hash) {
+    return;
+  }
+  if (pass_break) {
+    SubmitBarriers(true);
+    return;
+  }
+  if (!mask) {
+    SubmitBarriers(true);
+    VkMemoryBarrier memory_barrier = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    memory_barrier.srcAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    memory_barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    deferred_command_buffer_.CmdVkPipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                                                  VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &memory_barrier,
+                                                  0, nullptr, 0, nullptr);
+    return;
+  }
+  texture_cache_->DebugBarrierBoundTextures(mask);
+}
+
 void VulkanCommandProcessor::AttachmentBarrierBetweenPasses() {
   if (!REXCVAR_GET(vulkan_attachment_barrier_between_passes)) {
     return;
@@ -3902,6 +3952,7 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
                                                   VK_SUBPASS_CONTENTS_INLINE);
   }
   in_render_pass_ = true;
+  pass_opaque_draws_ = 0;
   RenderPassAreaBegin(framebuffer->host_extent);
   if (!use_dynamic_rendering) {
     render_pass_area_.guest_render_pass = true;
@@ -4015,6 +4066,7 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
                                                   VK_SUBPASS_CONTENTS_INLINE);
   }
   in_render_pass_ = true;
+  pass_opaque_draws_ = 0;
   RenderPassAreaBegin(framebuffer->host_extent);
 }
 
@@ -6293,12 +6345,26 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t 
     shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
   }
 
+  // gpu_debug_barrier_pixel_shader (diagnostics): extra synchronization before the draws of one pixel
+  // shader, to find which earlier write a draw reads too early (a6xx: #53, the Majula well flashes).
+  DebugBarrierBeforeDraw(pixel_shader ? pixel_shader->ucode_data_hash() : 0);
+  // vulkan_pass_break_before_blend (Adreno 6xx, #53): a blended draw that also writes depth starts a new render
+  // pass instance when the current one already has draws.
+  const bool draw_blends = (normalized_color_mask & 0xF) &&
+                           (regs.values[XE_GPU_REG_RB_BLENDCONTROL0] & 0x1FFF1FFF) != 0x00010001 &&
+                           normalized_depth_control.z_enable && normalized_depth_control.z_write_enable;
+  if (draw_blends && in_render_pass_ && pass_opaque_draws_ && REXCVAR_GET(vulkan_pass_break_before_blend)) {
+    SubmitBarriers(true);
+    ++pass_blend_breaks_;
+  }
+
   // After all commands that may dispatch, copy or insert barriers, submit
   // the barriers (may end the render pass), and (re)enter the render pass
   // before drawing.
   SubmitBarriersAndEnterRenderTargetCacheRenderPass(
       render_target_cache_->last_update_render_pass(),
       render_target_cache_->last_update_framebuffer());
+  ++pass_opaque_draws_;
 
   // The first draw of a guest render pass instance: the pixels it overwrites (vulkan_skip_overwritten_loads).
   if (render_pass_area_.active && render_pass_area_.guest_render_pass && !render_pass_area_.first_draw_seen) {
@@ -8421,6 +8487,11 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
     frame_open_ = false;
     // Submission already closed now, so minus 1.
     closed_frame_submissions_[(frame_current_++) % kMaxFramesInFlight] = GetCurrentSubmission() - 1;
+    if (frame_current_ % 600 == 0 && REXCVAR_GET(vulkan_pass_break_before_blend)) {
+      REXGPU_INFO("vulkan_pass_break_before_blend: {:.1f} breaks per frame (last 600 frames)",
+                  double(pass_blend_breaks_) / 600.0);
+      pass_blend_breaks_ = 0;
+    }
 
     if (cache_clear_requested_ && AwaitAllQueueOperationsCompletion()) {
       cache_clear_requested_ = false;

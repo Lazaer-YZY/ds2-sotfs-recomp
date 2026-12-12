@@ -10,7 +10,7 @@ OUT=${1:?out dir}; mkdir -p "$OUT"
 ADB=${ADB:-adb}
 a() { MSYS_NO_PATHCONV=1 "$ADB" "$@" </dev/null; }
 PKG=com.ds2recomp.android
-OTHERS="com.ds3recomp.android com.ducvd89.bloodborne com.lazaer.ds3 com.lrrecomp.android com.ds3recomp.probe bb-probe"
+OTHERS="com.ds3recomp.android app.gamenative com.sekirorecomp.android com.ducvd89.bloodborne com.lazaer.ds3 com.lrrecomp.android com.ds3recomp.probe bb-probe"
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" | tee -a "$OUT/check.log"; }
 for p in $PKG $OTHERS; do
   [ -n "$(a shell pidof $p | tr -d '\r')" ] && { log "$p is running: not touching the device"; exit 1; }

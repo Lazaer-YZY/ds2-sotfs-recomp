@@ -207,6 +207,8 @@ class VulkanCommandProcessor : public CommandProcessor {
   // If not started yet, begins a render pass from the render target cache.
   // Submission must be open.
   void AttachmentBarrierBetweenPasses();
+  // gpu_debug_barrier_pixel_shader (diagnostics).
+  void DebugBarrierBeforeDraw(uint64_t pixel_shader_hash);
   bool IsInRenderTargetCacheRenderPass(
       const VulkanRenderTargetCache::Framebuffer* framebuffer) const {
     return in_render_pass_ && current_framebuffer_ == framebuffer;
@@ -1126,6 +1128,9 @@ class VulkanCommandProcessor : public CommandProcessor {
   VkRenderPass current_render_pass_;
   const VulkanRenderTargetCache::Framebuffer* current_framebuffer_;
   bool in_render_pass_ = false;
+  // vulkan_pass_break_before_blend: draws in the current render pass instance, breaks made.
+  uint32_t pass_opaque_draws_ = 0;
+  uint64_t pass_blend_breaks_ = 0;
 
   // Area written by the commands in the current render target cache render
   // pass instance, see ExtendRenderPassArea.
