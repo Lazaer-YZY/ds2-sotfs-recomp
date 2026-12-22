@@ -1,0 +1,26 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Dark Souls II: Scholar of the First Sin",
+  "wikidata": "Q22344575",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "status": "released",
+  "targets": ["Android"],
+  "toolchain": "ReXGlue SDK",
+  "approach": "Static recompilation of the PowerPC code to C++ for arm64, with a Xenia-derived Vulkan renderer",
+  "original": {
+    "revision": "Default.xex v0.0.0.22 (title 465307E4)",
+    "files": [
+      { "name": "Default.xex", "sha1": "a3e7f5f4970e13d5b5d25f947e393a04afe49449" }
+    ]
+  },
+  "maintainers": [
+    { "name": "Lazaer-YZY", "link": "https://github.com/Lazaer-YZY" }
+  ],
+  "help": [
+    "Test reports and logs from more phones and handhelds",
+    "Testers and a co-contributor with a Mali GPU",
+    "Testers with a PowerVR GPU"
+  ],
+  "notes": "Needs disc 1 and disc 2 of your own copy (disc 2 carries the DLC areas). Best on Snapdragon with an Adreno 7xx or 8xx GPU; Adreno 6xx works, Mali is slower, and PowerVR shows wrong colours for now."
+}
