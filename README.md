@@ -58,6 +58,10 @@ through players' tests and logs; a contributor with a Mali phone would be very w
 
 ## What it is
 
+**This is the Xbox 360 version of Scholar of the First Sin:** the original Dark Souls II with all the DLC and updates. The
+changed enemy and item placement of the PS4, Xbox One and DirectX 11 PC versions is not in it
+([#69](https://github.com/Lazaer-YZY/ds2-sotfs-recomp/issues/69)).
+
 The game's PowerPC code (`Default.xex` v0.0.0.22, title `465307E4`) is translated ahead of time to C++ with the
 [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk), compiled for arm64 and linked with the SDK's runtime (Xbox 360
 kernel, XAM, audio) and a Xenia-derived Vulkan renderer. It runs natively; it is not an emulator of the CPU.
@@ -121,7 +125,9 @@ loading screens dim it.
 
 - Your own **Dark Souls II: Scholar of the First Sin** for Xbox 360: **disc 1 and disc 2** (disc 2 carries
   Compatibility Pack 4 with the three Crown DLC areas; the game does not start without it).
-- An arm64 Android device with Vulkan, Android 8 or newer (9 or newer for the bundled Turnip driver). Snapdragon
+- An arm64 Android device with Vulkan. **Snapdragon phones need Android 11 or newer:** the Turnip drivers do not load on
+  Android 10 or older, and the phone's own driver may crash at the start
+  ([#57](https://github.com/Lazaer-YZY/ds2-sotfs-recomp/issues/57)). Snapdragon
   (Adreno 7xx / 8xx) is the tested path; Adreno 6xx works from 0.5.1 (tested on an Adreno 640, players confirm the 650
   and 660). Mali GPUs use Arm's driver (drawn correctly from 0.5.4; slower Mali GPUs need 432p for 30 fps) or PanVK;
   other GPUs use the system driver and are untested. About 8 GB free
