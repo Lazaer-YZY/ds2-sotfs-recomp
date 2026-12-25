@@ -378,6 +378,35 @@ final class GpuDriverStore {
     }
 
     /** Synchronous: a crash moments later must still find the flag on disk. */
+    private static final String KEY_TURNIP_NOT_LOADED = "turnip_not_loaded";
+
+    /** Remembers the Turnip package Android would not load in the last run (cleared once it loads). Synchronous. */
+    static void noteTurnipLoaded(Context context, String id, boolean loaded) {
+        SharedPreferences preferences = preferences(context);
+        String noted = preferences.getString(KEY_TURNIP_NOT_LOADED, null);
+        if (!loaded && id != null) preferences.edit().putString(KEY_TURNIP_NOT_LOADED, id).commit();
+        else if (loaded && noted != null && noted.equals(id)) preferences.edit().remove(KEY_TURNIP_NOT_LOADED).commit();
+    }
+
+    /**
+     * Why the chosen Turnip will not run here, or null: below Android 11 no Turnip build loads (all import C11 thread
+     * functions that Android's C library has from API 30; public issue #57), or it did not load in the last run.
+     */
+    static String turnipProblem(Context context) {
+        if (vendor() != Vendor.ADRENO) return null;
+        Installed driver = selectedDriver(context);
+        if (driver == null || !isTurnip(driver)) return null;
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            return "The game needs Android 11 or newer on this phone. The Turnip GPU driver it uses can't load on Android "
+                + android.os.Build.VERSION.RELEASE + ", and the phone's own driver may show a black screen or crash.";
+        }
+        if (driver.directory.getName().equals(preferences(context).getString(KEY_TURNIP_NOT_LOADED, null))) {
+            return driver.metadata.name + " did not load last time, so the game ran on the phone's own GPU driver, which "
+                + "may show a black screen or crash. Try another Turnip driver.";
+        }
+        return null;
+    }
+
     static void markBootPending(Context context) {
         preferences(context).edit().putString(KEY_BOOT_PENDING, selected(context)).commit();
     }

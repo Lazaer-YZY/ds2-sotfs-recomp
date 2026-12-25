@@ -63,6 +63,7 @@ using rex::X_STATUS;
 
 // "<GPU name>: <reason>" when the Vulkan device or renderer could not be set up (sdk/src/ui/vulkan/vulkan_device.cpp).
 extern "C" char rex_vulkan_failure_reason[256];
+extern "C" int rex_vulkan_driver_id;  // VkDriverId of the device in use (same file)
 
 namespace ds2::android {
 
@@ -342,6 +343,28 @@ void ReportGraphicsFailure() {
   env->DeleteLocalRef(activity);
 }
 
+void CheckLoadedDriver() {
+  // libadrenotools falls back to the phone's own driver without an error when the chosen one does not load (Android 10
+  // lacks functions every Turnip build imports; public issue #57). RuntimeActivity sets this for Turnip packages.
+  if (std::strcmp(EnvOr("DS2_VK_EXPECT_TURNIP", ""), "1") != 0 || !rex_vulkan_driver_id) return;
+  constexpr int kMesaTurnip = 18;  // VK_DRIVER_ID_MESA_TURNIP
+  const bool loaded = rex_vulkan_driver_id == kMesaTurnip;
+  if (!loaded) {
+    DS2_ALOG(ANDROID_LOG_WARN, "vulkan: Turnip was chosen but did not load; running on driver id %d", rex_vulkan_driver_id);
+    REXLOG_WARN("vulkan: Turnip was chosen but did not load; running on the phone's own driver (VkDriverId {})",
+                rex_vulkan_driver_id);
+  }
+  auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+  auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+  if (!env || !activity) return;
+  jclass type = env->GetObjectClass(activity);
+  jmethodID method = type ? env->GetMethodID(type, "reportTurnipLoaded", "(Z)V") : nullptr;
+  if (method) env->CallVoidMethod(activity, method, jboolean(loaded));
+  if (env->ExceptionCheck()) env->ExceptionClear();
+  if (type) env->DeleteLocalRef(type);
+  env->DeleteLocalRef(activity);
+}
+
 bool LoadCustomVulkanDriver() {
   const char* driver = std::getenv("DS2_VK_CUSTOM_DRIVER");
   if (!driver || !*driver) {
@@ -436,7 +459,9 @@ void ApplyDefaults() {
       // The save list (Continue / Load) draws each character's portrait on the GPU (128x76 resolve) and copies it on
       // the CPU into the list's texture; without a readback the CPU read stale memory and the portraits were noise
       // (a phone and the Thor, 2026-11-19). Only that size is read back: the menus pay one short GPU wait per portrait.
-      {"readback_resolve_sizes", "128x76"},
+      // 128x128: the same picture of a summon sign's phantom in the "Summon this phantom?" prompt (sub_8229A8D0 asks the
+      // posed-character function sub_824FE498 for 128x128, the save list sub_82302D78 for 128x74; #63).
+      {"readback_resolve_sizes", "128x76,128x128"},
       // Present on its own thread (strict hand-off: no frame dropped, the GPU command thread waits only if the
       // previous frame is still unpainted) with the swapchain image waited for on the CPU there, so the GPU command
       // thread never blocks on the display and the paint carries no display dependency into the single GPU queue.

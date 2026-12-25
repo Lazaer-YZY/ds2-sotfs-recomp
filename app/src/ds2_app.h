@@ -163,6 +163,7 @@ class Ds2App : public rex::ReXApp {
     (void)thread;
 #if defined(__ANDROID__)
     ds2::android::NoteModuleLaunched();
+    ds2::android::CheckLoadedDriver();
     ds2::android::StartSaveSnapshots();  // development builds only
     ds2::android::StartGpuCounters();    // debug launches with DS2_GPU_COUNTERS=1 only
     ds2::android::StartCompanion(runtime());  // the second screen's HUD reader (polled by its own thread)

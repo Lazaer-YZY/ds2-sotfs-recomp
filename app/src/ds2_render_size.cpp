@@ -376,6 +376,17 @@ inline void CentreX(PPCContext& ctx) {
   }
 }
 
+// A quad (32 units, scaled and moved) that lies far outside the canvas: its drawn part sits thousands of units inside
+// it. The gauges are built this way: the boss bar (l01_17_hp_Boss.flo) has fills scaled 30.4 and 31.1 times from
+// x -2549 and -1860 (plus the bar's place, 363), seen on the canvas at 320-1054. Its scale and offset say nothing about
+// where it shows, so it is neither a full-screen layer nor part of a frame: stretched as one, the fills came apart from
+// the centred frame (gold ends left and right of the boss bar with Fill screen, #63).
+bool ParkedQuad(float scale, float offset, float size) {
+  constexpr float kMargin = 256.0f;  // a frame piece just past the edge still counts as one
+  const float end = offset + 32.0f * scale;
+  return std::max(offset, end) < -kMargin || std::min(offset, end) > size + kMargin;
+}
+
 // A large sprite that runs past an edge of the 1280x720 canvas (the logo screens' white frame: bars 48 x 8.6 above and
 // below, side pieces 16 x 16 left and right of the logo; the cinematic bars) is part of a full-screen frame: once
 // centred, it would no longer reach the screen's edge on a wide or narrow screen, and the pieces of the frame would
@@ -406,8 +417,28 @@ void ExtendFrameSprite(uint8_t* base, uint32_t m) {
   };
   // Large in either direction (the bars are 8.6 high and 48 wide).
   if (std::max(std::fabs(get(m)), std::fabs(get(m + 20))) < 10.0f) return;
+  // A frame piece is thick in both directions (8.6 or more in every probe log); a gauge's fill is 1.0 high. The boss
+  // bar's red fill at full health is scaled 28.8 across from x -640 to 275 (drawn at 366-1033): extended, it started
+  // some 120 units late and the gold layer behind it showed as a block near the left end (#63).
+  if (std::min(std::fabs(get(m)), std::fabs(get(m + 20))) < 4.0f) return;
+  if (ParkedQuad(get(m), get(m + 12), float(kConsoleWidth)) ||
+      ParkedQuad(get(m + 20), get(m + 28), float(kConsoleHeight))) {
+    return;
+  }
   extend(m, m + 12, float(kConsoleWidth));
   extend(m + 20, m + 28, float(kConsoleHeight));
+}
+
+// The menus' smoky background (texture "grad", 32x1024, in ten layouts: bonfire travel, inventory, status, ...) is a row
+// of 32 strips, 32 units wide each before scaling. Travel's row spans -104.7 to 1384.7 of the 1280 canvas (scale 1.45):
+// centred, it stopped short of both edges of a phone's wide screen (2026-12-22). A strip belongs to a row that covers
+// the canvas when its scale is at least 1280 / 1024 across and 720 / 1024 down; such strips keep stretching. The same
+// texture in a smaller box has a smaller scale and stays centred with its box.
+bool BackdropStrip(const uint8_t* base, float sx, float sy) {
+  if (sx < 1.25f || sx > 2.0f || sy < 0.70f || sy > 2.0f) return false;
+  uint32_t w = 0, h = 0;
+  ds2::hud_sprites::CurrentTextureSize(base, &w, &h);
+  return w == 32 && h == 1024;
 }
 
 // ds2_ui_probe: each distinct (2D function, caller, anchor flags) once, with its time (which 2D call draws what).
@@ -470,8 +501,8 @@ REX_HOOK_RAW(sub_82F3E4F0) {
     const bool full_screen =
         narrow ? std::fabs(tx) <= 1.0f && std::fabs(ty) <= 1.0f && std::fabs(sx * 32.0f - 1280.0f) <= 2.0f &&
                      std::fabs(sy * 32.0f - 720.0f) <= 2.0f
-               : tx <= 1.0f && (sx >= 30.0f || sx <= -30.0f);
-    if (!full_screen) {
+               : tx <= 1.0f && (sx >= 30.0f || sx <= -30.0f) && !ParkedQuad(sx, tx, float(kConsoleWidth));
+    if (!full_screen && !((ctx.r5.u32 & 0xFF) == 0 && BackdropStrip(base, sx, sy))) {
       // Only stretch sprites (anchor flags 0, the ones centred here): the HUD's health and stamina fills are anchored
       // (flags 11) quads parked thousands of units to the left and slid in; extending those emptied the bars.
       if (centre && (narrow || WideScreen()) && !(ctx.r5.u32 & 0xFF)) ExtendFrameSprite(base, m);

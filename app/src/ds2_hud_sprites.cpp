@@ -692,6 +692,13 @@ int ReadSmallIcons(uint64_t* out, int max) {
   return n;
 }
 
+void CurrentTextureSize(const uint8_t* base, uint32_t* width, uint32_t* height) {
+  const uint32_t tex = t_last_texture;
+  const bool valid = tex >= 0x40000000u && tex < 0xC0000000u;
+  *width = valid ? Load32(base, tex + 0x28) : 0;
+  *height = valid ? Load32(base, tex + 0x2C) : 0;
+}
+
 void OnSpriteTransform(uint8_t* base, uint32_t m) {
   if (Probe3() && !t_chain.empty()) {
     auto rf = [&](uint32_t a) {

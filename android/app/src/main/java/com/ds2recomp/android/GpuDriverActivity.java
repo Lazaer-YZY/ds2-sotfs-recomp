@@ -172,7 +172,25 @@ public final class GpuDriverActivity extends Activity {
             .show();
     }
 
+    /** Starts the game; first says so when the chosen Turnip can't run here (the game would close on a black screen). */
     private void launchGame() {
+        String problem = GpuDriverStore.turnipProblem(this);
+        if (problem == null) {
+            startGame();
+            return;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("GPU driver problem")
+            .setMessage(problem)
+            .setPositiveButton("Start anyway", (d, which) -> startGame())
+            .setNegativeButton("Close", (d, which) -> finish())
+            .setOnCancelListener(d -> finish())
+            .create();
+        dialog.show();
+        MenuDialog.padButtons(dialog, PadRemap.confirmSwapped(RuntimeActivity.renderPrefs(this)));
+    }
+
+    private void startGame() {
         // Without game data (disc 1, and disc 2's DLC) the game folder page comes first.
         boolean ready = GameStorage.hasGame(this) && GameStorage.hasDlc(this);
         Intent intent = new Intent(this, ready ? RuntimeActivity.class : GameFolderActivity.class);

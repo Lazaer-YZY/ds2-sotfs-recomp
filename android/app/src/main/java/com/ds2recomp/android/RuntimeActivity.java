@@ -717,6 +717,23 @@ public final class RuntimeActivity extends SDLActivity {
         graphicsFailure = reason;
     }
 
+    private String expectedTurnip;
+
+    /**
+     * Called by the native side once the renderer runs with a Turnip package chosen: false when Android did not load it
+     * and the phone's own driver is in use. Remembered, because that driver may crash seconds later: the next start says so.
+     */
+    @SuppressWarnings("unused")
+    void reportTurnipLoaded(boolean loaded) {
+        if (BuildConfig.DEBUG && getIntent() != null
+                && "1".equals(getIntent().getStringExtra("DS2_TURNIP_MISSING_TEST"))) loaded = false;
+        GpuDriverStore.noteTurnipLoaded(this, expectedTurnip, loaded);
+        if (loaded) return;
+        runOnUiThread(() -> Toast.makeText(this,
+            "The Turnip GPU driver did not load. The game is using the phone's own driver and may crash.",
+            Toast.LENGTH_LONG).show());
+    }
+
     /**
      * Back (Select / View) + Start held together for a second open CTRL's settings (issue #35: with a controller, or in
      * DeX with only a mouse, CTRL was out of reach). The presses still reach the game.
@@ -1224,6 +1241,11 @@ public final class RuntimeActivity extends SDLActivity {
                 if (syncDraw) turnipFlags = "syncdraw," + turnipFlags;
                 nativeSetenv("TU_DEBUG", turnipFlags);
                 android.util.Log.i("ds2recomp", "TU_DEBUG=" + turnipFlags);
+            }
+            // The native side reports back when another driver runs instead (reportTurnipLoaded).
+            if (GpuDriverStore.isTurnip(driver)) {
+                nativeSetenv("DS2_VK_EXPECT_TURNIP", "1");
+                expectedTurnip = driver.directory.getName();
             }
             // PanVK refuses the Mali GPUs Mesa marks experimental without this.
             if (driver.metadata.isPanVk()) nativeSetenv("PAN_I_WANT_A_BROKEN_VULKAN_DRIVER", "1");

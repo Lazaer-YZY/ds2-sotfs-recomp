@@ -85,6 +85,9 @@ REXCVAR_DEFINE_BOOL(vulkan_require_fill_mode_non_solid, !REX_PLATFORM_MAC && !RE
 // Why the renderer could not start on the last Vulkan device it tried ("<GPU name>: <reason>"), empty while nothing
 // failed: the Android app shows it on its GPU driver page instead of closing without a word.
 extern "C" __attribute__((visibility("default"))) char rex_vulkan_failure_reason[256] = {};
+// VkDriverId of the device the renderer runs on, 0 before that or when the driver does not say: the Android app checks
+// that the driver the player chose is the one that loaded.
+extern "C" __attribute__((visibility("default"))) int rex_vulkan_driver_id = 0;
 
 namespace rex {
 namespace ui {
@@ -1113,6 +1116,7 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
                 (memory_type_flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) ? "cached" : "");
   }
 
+  rex_vulkan_driver_id = int(device->properties_.driverID);
   rex_vulkan_failure_reason[0] = 0;  // a device that works: an earlier one's rejection no longer matters
   return device;
 }

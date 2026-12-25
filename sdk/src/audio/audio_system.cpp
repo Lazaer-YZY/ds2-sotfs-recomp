@@ -49,6 +49,8 @@ struct AudioDiag {
   std::atomic<uint64_t> stale_lag[4] = {}, stale_signal_lag[4] = {};
   // audio_pace_callbacks: dispatches that ran at once because the queue was low, and the driver
   // queue level seen at dispatch (min/max).
+  // audio_pace_mixer_wait_us: callbacks that waited for the game's mixer, and waits that gave up.
+  std::atomic<uint64_t> mixer_waits{0}, mixer_late{0};
   std::atomic<uint64_t> catch_up{0}, level_min{~0ull}, level_max{0};
   uint64_t recent[4] = {};
   uint32_t recent_pos = 0;
@@ -99,6 +101,22 @@ REXCVAR_DEFINE_INT32(audio_pace_low_frames, 6, "Audio",
                      "audio_pace_callbacks: below this many queued frames callbacks catch up (spaced "
                      "audio_pace_min_gap_us) instead of waiting for their turn")
     .range(0, 64);
+// The other half of the pacing (DS2 #53, 2026-12-24): a mixer that follows the play position must not see it move while
+// a callback is still reading the ring. When the audio threads were preempted in the middle of a callback, FMOD saw the
+// block as played and mixed the next lap's sound over it: 256 samples from 21 ms later, a click at both ends. The game
+// side (app/src/ds2_fmod_diag.cpp) reads rex_audio_pass, odd while a callback runs, and answers with the position from
+// before the callback; it sets rex_audio_mixer_follows and stores the last finished pass it has mixed for. The worker
+// waits for that before the next callback, so a mixer that is late gets its turn.
+REXCVAR_DEFINE_INT32(audio_pace_mixer_wait_us, 4000, "Audio",
+                     "Longest wait before a guest audio callback for the game's mixer to have seen the previous one "
+                     "(only when the game reports it; 0 = no wait)")
+    .range(0, 20000);
+constexpr size_t kMixerWaitLowFrames = 2;
+extern "C" {
+__attribute__((visibility("default"))) std::atomic<uint32_t> rex_audio_pass{0};
+__attribute__((visibility("default"))) std::atomic<uint32_t> rex_audio_pass_mixed{0};
+__attribute__((visibility("default"))) std::atomic<bool> rex_audio_mixer_follows{false};
+}
 REXCVAR_DEFINE_INT32(audio_pace_min_gap_us, 2000, "Audio",
                      "audio_pace_callbacks: shortest time between two guest audio callbacks, catch-ups "
                      "included (DS2's FMOD polls the play position every ~1.06 ms)")
@@ -270,9 +288,30 @@ void AudioSystem::WorkerThreadMain() {
         }
         SCOPE_profile_cpu_i("apu", "rex::audio::AudioSystem->client_callback");
         uint64_t args[] = {client_callback_arg};
+        if (const int wait_us = REXCVAR_GET(audio_pace_mixer_wait_us);
+            wait_us > 0 && rex_audio_mixer_follows.load(std::memory_order_relaxed)) {
+          const uint32_t finished = rex_audio_pass.load(std::memory_order_relaxed);
+          const auto give_up = std::chrono::steady_clock::now() + std::chrono::microseconds(wait_us);
+          bool waited = false;
+          while (rex_audio_pass_mixed.load(std::memory_order_acquire) != finished) {
+            // Never at the cost of a dropout: with the device queue nearly empty the callback goes first. The mixer
+            // still can't write under it, as it sees the position from before the callback (S10: 4 gaps of 5 ms in
+            // 400 s when it always waited, none without the wait).
+            const bool low = client_driver && client_driver->QueuedFrameCount() <= kMixerWaitLowFrames;
+            if (low || std::chrono::steady_clock::now() >= give_up) {
+              g_audio_diag.mixer_late.fetch_add(1, std::memory_order_relaxed);
+              break;
+            }
+            waited = true;
+            rex::thread::Sleep(std::chrono::microseconds(250));
+          }
+          if (waited) g_audio_diag.mixer_waits.fetch_add(1, std::memory_order_relaxed);
+        }
         const auto cb_start = std::chrono::steady_clock::now();
+        rex_audio_pass.fetch_add(1, std::memory_order_acq_rel);  // odd: the callback may be reading the ring
         function_dispatcher_->Execute(worker_thread_->thread_state(), client_callback, args,
                                       rex::countof(args));
+        rex_audio_pass.fetch_add(1, std::memory_order_acq_rel);
         const uint64_t cb_ns = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                             std::chrono::steady_clock::now() - cb_start)
                                             .count());
@@ -455,6 +494,10 @@ void AudioSystem::SubmitFrame(size_t index, uint32_t samples_ptr) {
                   cbs, cbs ? ns / 1e6 / cbs : 0.0, mx / 1e6, sub, st, sub ? 100.0 * st / sub : 0.0, pulls,
                   pulls ? pulled / pulls : 0, pmin == ~0ull ? 0 : pmin, pmax, silent_frames,
                   lmin == ~0ull ? 0 : lmin, lmax, cu);
+      if (rex_audio_mixer_follows.load(std::memory_order_relaxed)) {
+        REXAPU_INFO("[audio diag] waits for the mixer: {}, given up: {}", d.mixer_waits.exchange(0),
+                    d.mixer_late.exchange(0));
+      }
       if (st) {
         uint64_t l[4], sg[4];
         for (int i = 0; i < 4; ++i) {

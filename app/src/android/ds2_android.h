@@ -11,6 +11,8 @@ namespace ds2::android {
 
 // Custom Vulkan driver (Turnip) from DS2_VK_CUSTOM_DRIVER*, before the GPU plugin creates its instance.
 bool LoadCustomVulkanDriver();
+// Once the renderer runs: tells RuntimeActivity whether the chosen Turnip is the driver in use.
+void CheckLoadedDriver();
 
 // Setup failed: when the Vulkan code noted why ("<GPU name>: <reason>", e.g. a missing feature), hand it to the
 // activity (RuntimeActivity.reportGraphicsFailure), which opens the GPU driver page with it once the game closes.

@@ -9,6 +9,8 @@ namespace ds2::hud_sprites {
 // Called by the 2D sprite transform hook (ds2_render_size.cpp) for sprites from the sprite draw: m = the guest
 // address of the sprite's matrix (+0 scale x, +12 translation x, +20 scale y, +28 translation y; 1280x720 canvas).
 void OnSpriteTransform(uint8_t* base, uint32_t m);
+// Width and height of the texture the current sprite draws with (0 x 0 when unknown). Render thread, from the hook above.
+void CurrentTextureSize(const uint8_t* base, uint32_t* width, uint32_t* height);
 
 // The second screen's capture of the game's HUD icons (on while the second screen shows; RuntimeActivity sets it).
 void SetCapture(bool on);
