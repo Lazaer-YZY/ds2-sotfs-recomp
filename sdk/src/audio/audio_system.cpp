@@ -117,6 +117,9 @@ __attribute__((visibility("default"))) std::atomic<uint32_t> rex_audio_pass{0};
 __attribute__((visibility("default"))) std::atomic<uint32_t> rex_audio_pass_mixed{0};
 __attribute__((visibility("default"))) std::atomic<bool> rex_audio_mixer_follows{false};
 }
+REXCVAR_DEFINE_BOOL(audio_pace_no_drift, true, "Audio",
+                    "audio_pace_callbacks: the next turn is at most one period after the last callback; false = the "
+                    "schedule can run ahead of real time and drain the queue (before 2026-12-28)");
 REXCVAR_DEFINE_INT32(audio_pace_min_gap_us, 2000, "Audio",
                      "audio_pace_callbacks: shortest time between two guest audio callbacks, catch-ups "
                      "included (DS2's FMOD polls the play position every ~1.06 ms)")
@@ -214,6 +217,7 @@ void AudioSystem::WorkerThreadMain() {
   uint32_t diag_pump_count = 0;
   // audio_pace_callbacks: earliest time of each client's next callback.
   const bool pace = REXCVAR_GET(audio_pace_callbacks);
+  const bool no_drift = REXCVAR_GET(audio_pace_no_drift);
   const size_t pace_low = size_t(std::max(0, int(REXCVAR_GET(audio_pace_low_frames))));
   const auto pace_min_gap =
       std::chrono::microseconds(std::max(0, int(REXCVAR_GET(audio_pace_min_gap_us))));
@@ -320,7 +324,11 @@ void AudioSystem::WorkerThreadMain() {
           // On the schedule one period after the previous turn, and never sooner than half a
           // period after this callback started (after a stall the schedule resumes from here
           // instead of running the missed turns back to back).
+          // Never later than one period after it either: catch-ups run closer together than a period, so without
+          // that limit the schedule moved ahead of real time after every stall, and the next wait for a turn lasted
+          // many periods and drained the queue (#53: 14 frames down to 1-3 within minutes, then short dropouts).
           next_due[index] = std::max(next_due[index] + kFramePeriod, cb_start + kFramePeriod / 2);
+          if (no_drift) next_due[index] = std::min(next_due[index], cb_start + kFramePeriod);
           last_start[index] = cb_start;
         }
         g_audio_diag.callback_ns.fetch_add(cb_ns, std::memory_order_relaxed);
